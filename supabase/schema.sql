@@ -1,0 +1,229 @@
+-- Adashe Tracker — database schema + Row Level Security
+-- Run this once in Supabase: Dashboard -> SQL Editor -> New query -> paste -> Run
+
+-- ============================================================
+-- 1. PROFILES
+-- One row per authenticated user, linked to Supabase auth.
+-- Supabase auth (phone OTP) already stores the verified phone
+-- number on auth.users; we mirror it here so we can query/join
+-- against it easily and store a display name.
+-- ============================================================
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  full_name text not null,
+  phone text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.profiles enable row level security;
+
+create policy "profiles_select_own"
+  on public.profiles for select
+  using (auth.uid() = id);
+
+create policy "profiles_update_own"
+  on public.profiles for update
+  using (auth.uid() = id);
+
+create policy "profiles_insert_own"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
+-- ============================================================
+-- 2. GROUPS
+-- A rotating savings group. invite_code is what new members use
+-- to join (short, shareable code rather than the raw UUID).
+-- ============================================================
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  contribution_amount numeric(12, 2) not null check (contribution_amount > 0),
+  currency text not null default 'NGN',
+  frequency text not null check (frequency in ('weekly', 'monthly')),
+  invite_code text not null unique default substr(replace(gen_random_uuid()::text, '-', ''), 1, 8),
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now()
+);
+
+alter table public.groups enable row level security;
+
+-- ============================================================
+-- 3. GROUP MEMBERS
+-- Membership + rotation position + admin flag.
+-- position determines payout order (0-indexed).
+-- ============================================================
+create table if not exists public.group_members (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups (id) on delete cascade,
+  user_id uuid not null references public.profiles (id),
+  position int not null,
+  is_admin boolean not null default false,
+  joined_at timestamptz not null default now(),
+  unique (group_id, user_id),
+  unique (group_id, position)
+);
+
+alter table public.group_members enable row level security;
+
+-- Helper functions (security definer so they can read group_members
+-- without recursive RLS checks) -------------------------------------
+
+create or replace function public.is_group_member(p_group_id uuid, p_user_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.group_members
+    where group_id = p_group_id and user_id = p_user_id
+  );
+$$;
+
+create or replace function public.is_group_admin(p_group_id uuid, p_user_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.group_members
+    where group_id = p_group_id and user_id = p_user_id and is_admin = true
+  );
+$$;
+
+-- Groups policies (defined after helper functions exist) -------------
+
+create policy "groups_select_members"
+  on public.groups for select
+  using (public.is_group_member(id, auth.uid()));
+
+create policy "groups_insert_self"
+  on public.groups for insert
+  with check (created_by = auth.uid());
+
+create policy "groups_update_admin"
+  on public.groups for update
+  using (public.is_group_admin(id, auth.uid()));
+
+-- Group members policies ---------------------------------------------
+
+create policy "group_members_select_fellow_members"
+  on public.group_members for select
+  using (public.is_group_member(group_id, auth.uid()));
+
+-- Anyone authenticated can insert themselves as a member when joining
+-- via invite code (application code looks up the group by code first).
+create policy "group_members_insert_self"
+  on public.group_members for insert
+  with check (user_id = auth.uid());
+
+create policy "group_members_admin_manage"
+  on public.group_members for update
+  using (public.is_group_admin(group_id, auth.uid()));
+
+create policy "group_members_admin_delete"
+  on public.group_members for delete
+  using (public.is_group_admin(group_id, auth.uid()));
+
+-- ============================================================
+-- 4. CYCLES
+-- One row per payout cycle for a group. collector_member_id
+-- points at the group_members row whose turn it is.
+-- ============================================================
+create table if not exists public.cycles (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups (id) on delete cascade,
+  cycle_number int not null,
+  collector_member_id uuid not null references public.group_members (id),
+  due_date date not null,
+  status text not null default 'open' check (status in ('open', 'completed', 'disputed')),
+  created_at timestamptz not null default now(),
+  unique (group_id, cycle_number)
+);
+
+alter table public.cycles enable row level security;
+
+create policy "cycles_select_members"
+  on public.cycles for select
+  using (public.is_group_member(group_id, auth.uid()));
+
+create policy "cycles_admin_manage"
+  on public.cycles for insert
+  with check (public.is_group_admin(group_id, auth.uid()));
+
+create policy "cycles_admin_update"
+  on public.cycles for update
+  using (public.is_group_admin(group_id, auth.uid()));
+
+-- ============================================================
+-- 5. PAYMENTS
+-- One row per (cycle, paying member). Two independent booleans:
+-- the payer self-reports, the collector confirms receipt.
+-- A mismatch (one true, one explicitly marked false/disputed)
+-- gets flagged for the admin via `disputed`.
+-- ============================================================
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  cycle_id uuid not null references public.cycles (id) on delete cascade,
+  member_id uuid not null references public.group_members (id),
+  self_reported_paid boolean not null default false,
+  self_reported_at timestamptz,
+  collector_confirmed boolean not null default false,
+  collector_confirmed_at timestamptz,
+  disputed boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (cycle_id, member_id)
+);
+
+alter table public.payments enable row level security;
+
+create policy "payments_select_members"
+  on public.payments for select
+  using (
+    exists (
+      select 1 from public.cycles c
+      where c.id = cycle_id and public.is_group_member(c.group_id, auth.uid())
+    )
+  );
+
+-- A member can only self-report on their own payment row.
+create policy "payments_self_report"
+  on public.payments for update
+  using (
+    exists (
+      select 1 from public.group_members gm
+      where gm.id = member_id and gm.user_id = auth.uid()
+    )
+    or
+    -- the current cycle's collector can update collector_confirmed on anyone's row
+    exists (
+      select 1 from public.cycles c
+      join public.group_members collector on collector.id = c.collector_member_id
+      where c.id = cycle_id and collector.user_id = auth.uid()
+    )
+    or
+    public.is_group_admin(
+      (select group_id from public.cycles where id = cycle_id),
+      auth.uid()
+    )
+  );
+
+create policy "payments_admin_insert"
+  on public.payments for insert
+  with check (
+    public.is_group_admin(
+      (select group_id from public.cycles where id = cycle_id),
+      auth.uid()
+    )
+  );
+
+-- ============================================================
+-- Realtime: let the client subscribe to live changes on these
+-- tables so the cycle dashboard updates for everyone instantly.
+-- ============================================================
+alter publication supabase_realtime add table public.cycles;
+alter publication supabase_realtime add table public.payments;
+alter publication supabase_realtime add table public.group_members;

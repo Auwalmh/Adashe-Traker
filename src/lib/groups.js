@@ -30,25 +30,20 @@ export async function createGroup({ name, contributionAmount, currency, frequenc
 }
 
 export async function joinGroupByCode({ inviteCode, userId }) {
-  const { data: groups, error } = await supabase.rpc('get_group_by_invite_code', {
+  const { data: membership, error } = await supabase.rpc('join_group_by_invite_code', {
     p_invite_code: inviteCode.trim().toLowerCase(),
+    p_user_id: userId,
   })
   if (error) throw error
-  const group = groups?.[0]
-  if (!group) throw new Error('No group found with that invite code.')
 
-  const { count } = await supabase
-    .from('group_members')
-    .select('*', { count: 'exact', head: true })
-    .eq('group_id', group.id)
-
-  const { error: memberError } = await supabase.from('group_members').insert({
-    group_id: group.id,
-    user_id: userId,
-    position: count ?? 0,
-    is_admin: false,
-  })
-  if (memberError) throw memberError
+  // Now that the membership row exists, the normal select policy lets
+  // us read the group back directly.
+  const { data: group, error: groupError } = await supabase
+    .from('groups')
+    .select('*')
+    .eq('id', membership.group_id)
+    .single()
+  if (groupError) throw groupError
 
   return group
 }

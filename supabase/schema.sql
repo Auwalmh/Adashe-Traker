@@ -125,6 +125,48 @@ $$;
 
 grant execute on function public.get_group_by_invite_code(text) to authenticated;
 
+-- Joining also needs to count existing members to assign the next
+-- rotation position, which the select policy on group_members
+-- blocks for a non-member. Doing the count + insert in one
+-- security-definer function also avoids a race condition where two
+-- people joining at the same moment could both land on position 0.
+create or replace function public.join_group_by_invite_code(p_invite_code text, p_user_id uuid)
+returns public.group_members
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_group_id uuid;
+  v_next_position int;
+  v_member public.group_members;
+begin
+  select id into v_group_id from public.groups where invite_code = p_invite_code limit 1;
+  if v_group_id is null then
+    raise exception 'No group found with that invite code.';
+  end if;
+
+  if exists (
+    select 1 from public.group_members
+    where group_id = v_group_id and user_id = p_user_id
+  ) then
+    raise exception 'You are already a member of this group.';
+  end if;
+
+  select coalesce(max(position), -1) + 1 into v_next_position
+  from public.group_members
+  where group_id = v_group_id;
+
+  insert into public.group_members (group_id, user_id, position, is_admin)
+  values (v_group_id, p_user_id, v_next_position, false)
+  returning * into v_member;
+
+  return v_member;
+end;
+$$;
+
+grant execute on function public.join_group_by_invite_code(text, uuid) to authenticated;
+
 create policy "groups_update_admin"
   on public.groups for update
   using (public.is_group_admin(id, auth.uid()));

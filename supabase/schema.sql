@@ -227,3 +227,18 @@ create policy "payments_admin_insert"
 alter publication supabase_realtime add table public.cycles;
 alter publication supabase_realtime add table public.payments;
 alter publication supabase_realtime add table public.group_members;
+
+-- ============================================================
+-- Grants: RLS policies only matter once the role is allowed to
+-- touch the table at all. Running this file through the SQL
+-- Editor does NOT auto-grant privileges the way the Table
+-- Editor UI does, so we grant them explicitly here.
+-- ============================================================
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.profiles,
+  public.groups,
+  public.group_members,
+  public.cycles,
+  public.payments
+to authenticated;

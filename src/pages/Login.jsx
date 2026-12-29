@@ -13,12 +13,23 @@ export default function Login() {
   const navigate = useNavigate()
   const { refreshProfile } = useAuth()
 
+  function normalizePhone(raw) {
+    // Strip spaces, dashes, parentheses, dots; ensure a leading +.
+    let cleaned = raw.trim().replace(/[\s\-().]/g, '')
+    if (!cleaned.startsWith('+')) {
+      cleaned = `+${cleaned}`
+    }
+    return cleaned
+  }
+
   async function handleSendCode(e) {
     e.preventDefault()
     setError('')
     setLoading(true)
     try {
-      await requestOtp(phone)
+      const normalized = normalizePhone(phone)
+      setPhone(normalized)
+      await requestOtp(normalized)
       setStep('otp')
     } catch (err) {
       setError(err.message ?? 'Could not send code. Check the number and try again.')

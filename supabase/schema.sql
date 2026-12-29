@@ -98,7 +98,12 @@ $$;
 
 create policy "groups_select_members"
   on public.groups for select
-  using (public.is_group_member(id, auth.uid()));
+  using (
+    public.is_group_member(id, auth.uid())
+    -- also let the creator read it back immediately after insert,
+    -- before their group_members row exists yet
+    or created_by = auth.uid()
+  );
 
 create policy "groups_insert_self"
   on public.groups for insert

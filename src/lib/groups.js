@@ -30,12 +30,11 @@ export async function createGroup({ name, contributionAmount, currency, frequenc
 }
 
 export async function joinGroupByCode({ inviteCode, userId }) {
-  const { data: group, error } = await supabase
-    .from('groups')
-    .select('*')
-    .eq('invite_code', inviteCode.trim().toLowerCase())
-    .maybeSingle()
+  const { data: groups, error } = await supabase.rpc('get_group_by_invite_code', {
+    p_invite_code: inviteCode.trim().toLowerCase(),
+  })
   if (error) throw error
+  const group = groups?.[0]
   if (!group) throw new Error('No group found with that invite code.')
 
   const { count } = await supabase

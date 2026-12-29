@@ -109,6 +109,22 @@ create policy "groups_insert_self"
   on public.groups for insert
   with check (created_by = auth.uid());
 
+-- Joining by invite code needs to find a group the user isn't a
+-- member of yet, which the select policy above won't allow. This
+-- function runs with elevated privileges to do just that one
+-- narrow, safe lookup (invite codes are meant to be shared).
+create or replace function public.get_group_by_invite_code(p_invite_code text)
+returns setof public.groups
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select * from public.groups where invite_code = p_invite_code limit 1;
+$$;
+
+grant execute on function public.get_group_by_invite_code(text) to authenticated;
+
 create policy "groups_update_admin"
   on public.groups for update
   using (public.is_group_admin(id, auth.uid()));

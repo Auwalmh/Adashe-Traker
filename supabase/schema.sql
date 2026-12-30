@@ -45,8 +45,15 @@ create table if not exists public.groups (
   frequency text not null check (frequency in ('weekly', 'monthly')),
   invite_code text not null unique default substr(replace(gen_random_uuid()::text, '-', ''), 1, 8),
   created_by uuid not null references public.profiles (id),
+  bank_name text,
+  bank_account_name text,
+  bank_account_number text,
   created_at timestamptz not null default now()
 );
+
+alter table public.groups add column if not exists bank_name text;
+alter table public.groups add column if not exists bank_account_name text;
+alter table public.groups add column if not exists bank_account_number text;
 
 alter table public.groups enable row level security;
 
@@ -438,6 +445,38 @@ alter publication supabase_realtime add table public.payments;
 alter publication supabase_realtime add table public.group_members;
 
 -- ============================================================
+-- 8. ANNOUNCEMENTS
+-- Admin-posted notices visible to everyone in the group (e.g. where
+-- to send payments, schedule changes).
+-- ============================================================
+create table if not exists public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups (id) on delete cascade,
+  author_id uuid not null references public.profiles (id),
+  message text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.announcements enable row level security;
+
+create policy "announcements_select_members"
+  on public.announcements for select
+  using (public.is_group_member(group_id, auth.uid()));
+
+create policy "announcements_insert_admin"
+  on public.announcements for insert
+  with check (
+    public.is_group_admin(group_id, auth.uid())
+    and author_id = auth.uid()
+  );
+
+create policy "announcements_delete_admin"
+  on public.announcements for delete
+  using (public.is_group_admin(group_id, auth.uid()));
+
+alter publication supabase_realtime add table public.announcements;
+
+-- ============================================================
 -- Grants: RLS policies only matter once the role is allowed to
 -- touch the table at all. Running this file through the SQL
 -- Editor does NOT auto-grant privileges the way the Table
@@ -449,5 +488,6 @@ grant select, insert, update, delete on
   public.groups,
   public.group_members,
   public.cycles,
-  public.payments
+  public.payments,
+  public.announcements
 to authenticated;

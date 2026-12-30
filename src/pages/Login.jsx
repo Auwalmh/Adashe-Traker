@@ -104,6 +104,17 @@ export default function Login() {
           {step === 'phone' && (
             <form onSubmit={handleSendCode} className="space-y-4">
               <div>
+                <label className="block text-sm font-medium text-ink mb-1">Your name</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Full name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full rounded-lg border border-ink/20 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
+                />
+              </div>
+              <div>
                 <label className="block text-sm font-medium text-ink mb-1">Phone number</label>
                 <input
                   type="tel"
@@ -116,17 +127,6 @@ export default function Login() {
                 <p className="mt-1 text-xs text-ink-soft">
                   Include your country code, e.g. +234 for Nigeria.
                 </p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-ink mb-1">Your name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Full name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full rounded-lg border border-ink/20 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
-                />
               </div>
               {error && <p className="text-sm text-rose">{error}</p>}
               <button

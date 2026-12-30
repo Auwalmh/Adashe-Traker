@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { updateProfile } from '../lib/groups'
+import { signOut } from '../lib/auth'
 
 export default function Profile() {
   const { user, profile, refreshProfile } = useAuth()
@@ -91,6 +92,13 @@ export default function Profile() {
             {saving ? 'Saving…' : 'Save profile'}
           </button>
         </form>
+
+        <button
+          onClick={signOut}
+          className="w-full mt-4 rounded-lg border border-ink/10 text-rose text-sm font-medium py-2.5"
+        >
+          Sign out
+        </button>
       </div>
     </div>
   )

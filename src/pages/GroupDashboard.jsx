@@ -17,6 +17,10 @@ import {
   getProofPhotoUrl,
   getGroupJoinLink,
   adminAddMemberByPhone,
+  updateGroupBankDetails,
+  fetchAnnouncements,
+  postAnnouncement,
+  deleteAnnouncement,
 } from '../lib/groups'
 import { flushQueue, getQueueLength, subscribeToOnline } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
@@ -40,6 +44,12 @@ export default function GroupDashboard() {
   const [addPhone, setAddPhone] = useState('')
   const [addMemberError, setAddMemberError] = useState('')
   const [addMemberLoading, setAddMemberLoading] = useState(false)
+  const [announcements, setAnnouncements] = useState([])
+  const [newAnnouncement, setNewAnnouncement] = useState('')
+  const [postingAnnouncement, setPostingAnnouncement] = useState(false)
+  const [editingBank, setEditingBank] = useState(false)
+  const [bankForm, setBankForm] = useState({ bankName: '', bankAccountName: '', bankAccountNumber: '' })
+  const [savingBank, setSavingBank] = useState(false)
 
   const myMember = useMemo(
     () => members.find((m) => m.user_id === user?.id),
@@ -58,11 +68,22 @@ export default function GroupDashboard() {
     const detail = await fetchGroupDetail(groupId)
     setGroup(detail.group)
     setMembers(detail.members)
+    setBankForm((prev) =>
+      editingBank
+        ? prev
+        : {
+            bankName: detail.group.bank_name ?? '',
+            bankAccountName: detail.group.bank_account_name ?? '',
+            bankAccountNumber: detail.group.bank_account_number ?? '',
+          }
+    )
     const curr = await fetchCurrentCycleWithPayments(groupId)
     setCurrent(curr)
     const hist = await fetchCycles(groupId)
     setHistory(hist)
-  }, [groupId])
+    const notices = await fetchAnnouncements(groupId)
+    setAnnouncements(notices)
+  }, [groupId, editingBank])
 
   useEffect(() => {
     setLoading(true)
@@ -79,6 +100,11 @@ export default function GroupDashboard() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'cycles', filter: `group_id=eq.${groupId}` },
+        loadAll
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'announcements', filter: `group_id=eq.${groupId}` },
         loadAll
       )
       .subscribe()
@@ -100,6 +126,44 @@ export default function GroupDashboard() {
       window.removeEventListener('offline', offHandler)
     }
   }, [loadAll])
+
+  async function handlePostAnnouncement(e) {
+    e.preventDefault()
+    if (!newAnnouncement.trim()) return
+    setPostingAnnouncement(true)
+    try {
+      await postAnnouncement({ groupId, authorId: user.id, message: newAnnouncement.trim() })
+      setNewAnnouncement('')
+      loadAll()
+    } catch (e2) {
+      setError(e2.message)
+    } finally {
+      setPostingAnnouncement(false)
+    }
+  }
+
+  async function handleDeleteAnnouncement(id) {
+    try {
+      await deleteAnnouncement(id)
+      loadAll()
+    } catch (e2) {
+      setError(e2.message)
+    }
+  }
+
+  async function handleSaveBank(e) {
+    e.preventDefault()
+    setSavingBank(true)
+    try {
+      await updateGroupBankDetails({ groupId, ...bankForm })
+      setEditingBank(false)
+      loadAll()
+    } catch (e2) {
+      setError(e2.message)
+    } finally {
+      setSavingBank(false)
+    }
+  }
 
   async function handleStartCycle() {
     try {
@@ -273,6 +337,135 @@ export default function GroupDashboard() {
       )}
 
       <main className="px-5 py-6 max-w-lg mx-auto space-y-8">
+        {(announcements.length > 0 || isAdmin) && (
+          <section>
+            <h2 className="text-base font-display text-ink mb-3">Announcements</h2>
+            <ul className="space-y-2 mb-3">
+              {announcements.map((a) => (
+                <li
+                  key={a.id}
+                  className="bg-gold-soft border border-gold/40 rounded-xl px-4 py-3 text-sm text-ink"
+                >
+                  <p>{a.message}</p>
+                  <div className="flex items-center justify-between mt-1.5">
+                    <p className="text-[11px] text-ink-soft">
+                      {a.profiles?.full_name ?? 'Admin'} ·{' '}
+                      {new Date(a.created_at).toLocaleDateString()}
+                    </p>
+                    {isAdmin && (
+                      <button
+                        onClick={() => handleDeleteAnnouncement(a.id)}
+                        className="text-[11px] text-ink-soft underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {isAdmin && (
+              <form onSubmit={handlePostAnnouncement} className="flex gap-2">
+                <input
+                  value={newAnnouncement}
+                  onChange={(e) => setNewAnnouncement(e.target.value)}
+                  placeholder="Post an announcement to the group…"
+                  className="flex-1 rounded-lg border border-ink/20 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
+                />
+                <button
+                  type="submit"
+                  disabled={postingAnnouncement}
+                  className="shrink-0 rounded-lg bg-forest text-white text-sm font-medium px-3 py-2 disabled:opacity-60"
+                >
+                  Post
+                </button>
+              </form>
+            )}
+          </section>
+        )}
+
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-base font-display text-ink">Where to pay</h2>
+            {isAdmin && !editingBank && (
+              <button
+                onClick={() => setEditingBank(true)}
+                className="text-xs text-forest underline"
+              >
+                Edit
+              </button>
+            )}
+          </div>
+
+          {!editingBank && (
+            <div className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-sm">
+              {group.bank_name || group.bank_account_number ? (
+                <>
+                  <p className="text-ink">{group.bank_name}</p>
+                  <p className="text-ink-soft">{group.bank_account_name}</p>
+                  <p className="text-ink tabular-amount font-medium mt-1">
+                    {group.bank_account_number}
+                  </p>
+                </>
+              ) : (
+                <p className="text-ink-soft">
+                  {isAdmin
+                    ? 'Add your bank details so members know where to send payments.'
+                    : 'The admin hasn\u2019t added payment details yet.'}
+                </p>
+              )}
+            </div>
+          )}
+
+          {editingBank && (
+            <form
+              onSubmit={handleSaveBank}
+              className="bg-paper border border-ink/10 rounded-xl p-4 space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-medium text-ink mb-1">Bank name</label>
+                <input
+                  value={bankForm.bankName}
+                  onChange={(e) => setBankForm((f) => ({ ...f, bankName: e.target.value }))}
+                  className="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-ink mb-1">Account name</label>
+                <input
+                  value={bankForm.bankAccountName}
+                  onChange={(e) => setBankForm((f) => ({ ...f, bankAccountName: e.target.value }))}
+                  className="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-ink mb-1">Account number</label>
+                <input
+                  value={bankForm.bankAccountNumber}
+                  onChange={(e) => setBankForm((f) => ({ ...f, bankAccountNumber: e.target.value }))}
+                  className="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm tabular-amount focus:outline-none focus:ring-2 focus:ring-forest"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={savingBank}
+                  className="flex-1 rounded-lg bg-forest text-white text-sm font-medium py-2 disabled:opacity-60"
+                >
+                  {savingBank ? 'Saving…' : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingBank(false)}
+                  className="flex-1 rounded-lg border border-ink/20 text-ink-soft text-sm font-medium py-2"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+
         <section>
           <h2 className="text-base font-display text-ink mb-3">
             Current cycle

@@ -40,6 +40,49 @@ export async function adminAddMemberByPhone({ groupId, phone }) {
   if (error) throw error
 }
 
+// ---------- Bank details ----------
+
+export async function updateGroupBankDetails({
+  groupId,
+  bankName,
+  bankAccountName,
+  bankAccountNumber,
+}) {
+  const { error } = await supabase
+    .from('groups')
+    .update({
+      bank_name: bankName,
+      bank_account_name: bankAccountName,
+      bank_account_number: bankAccountNumber,
+    })
+    .eq('id', groupId)
+  if (error) throw error
+}
+
+// ---------- Announcements ----------
+
+export async function fetchAnnouncements(groupId) {
+  const { data, error } = await supabase
+    .from('announcements')
+    .select('*, profiles(full_name)')
+    .eq('group_id', groupId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return data
+}
+
+export async function postAnnouncement({ groupId, authorId, message }) {
+  const { error } = await supabase
+    .from('announcements')
+    .insert({ group_id: groupId, author_id: authorId, message })
+  if (error) throw error
+}
+
+export async function deleteAnnouncement(id) {
+  const { error } = await supabase.from('announcements').delete().eq('id', id)
+  if (error) throw error
+}
+
 // ---------- Groups ----------
 
 export async function createGroup({ name, contributionAmount, currency, frequency, userId }) {

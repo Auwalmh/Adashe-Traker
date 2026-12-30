@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { fetchMyGroups } from '../lib/groups'
-import { signOut } from '../lib/auth'
 import Avatar from '../components/Avatar'
 
 export default function Home() {
@@ -19,7 +18,7 @@ export default function Home() {
 
   return (
     <div className="min-h-dvh bg-paper">
-      <header className="bg-forest-dark text-white px-5 py-4 flex items-center justify-between">
+      <header className="bg-forest-dark text-white px-5 py-4">
         <Link to="/profile" className="flex items-center gap-3">
           <Avatar name={profile?.full_name} url={profile?.avatar_url} size="md" />
           <div>
@@ -27,9 +26,6 @@ export default function Home() {
             <h1 className="font-display text-base">{profile?.full_name ?? 'Member'}</h1>
           </div>
         </Link>
-        <button onClick={signOut} className="text-xs underline text-paper/80">
-          Sign out
-        </button>
       </header>
 
       <main className="px-5 py-6 max-w-lg mx-auto">

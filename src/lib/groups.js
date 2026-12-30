@@ -1,6 +1,45 @@
 import { supabase } from './supabaseClient'
 import { enqueueAction } from './offlineQueue'
 
+// ---------- Profile ----------
+
+export function getGroupJoinLink(inviteCode) {
+  return `${window.location.origin}/join/${inviteCode}`
+}
+
+export async function updateProfile({ userId, fullName, avatarFile }) {
+  let avatarUrl
+  if (avatarFile) {
+    const ext = avatarFile.name.split('.').pop() || 'jpg'
+    const path = `${userId}/${Date.now()}.${ext}`
+    const { error: uploadError } = await supabase.storage
+      .from('avatars')
+      .upload(path, avatarFile, { upsert: true })
+    if (uploadError) throw uploadError
+    const { data } = supabase.storage.from('avatars').getPublicUrl(path)
+    avatarUrl = data.publicUrl
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ full_name: fullName, ...(avatarUrl ? { avatar_url: avatarUrl } : {}) })
+    .eq('id', userId)
+    .select()
+    .single()
+  if (error) throw error
+  return data
+}
+
+// Admin adds someone directly by phone number, skipping the invite
+// code flow entirely. Only works if that phone already has an account.
+export async function adminAddMemberByPhone({ groupId, phone }) {
+  const { error } = await supabase.rpc('admin_add_member_by_phone', {
+    p_group_id: groupId,
+    p_phone: phone,
+  })
+  if (error) throw error
+}
+
 // ---------- Groups ----------
 
 export async function createGroup({ name, contributionAmount, currency, frequency, userId }) {
@@ -67,7 +106,7 @@ export async function fetchGroupDetail(groupId) {
 
   const { data: members, error: membersError } = await supabase
     .from('group_members')
-    .select('*, profiles(full_name, phone)')
+    .select('*, profiles(full_name, phone, avatar_url)')
     .eq('group_id', groupId)
     .order('position', { ascending: true })
   if (membersError) throw membersError
@@ -80,7 +119,7 @@ export async function fetchGroupDetail(groupId) {
 export async function fetchCycles(groupId) {
   const { data, error } = await supabase
     .from('cycles')
-    .select('*, group_members!cycles_collector_member_id_fkey(id, profiles(full_name))')
+    .select('*, group_members!cycles_collector_member_id_fkey(id, profiles(full_name, avatar_url))')
     .eq('group_id', groupId)
     .order('cycle_number', { ascending: false })
   if (error) throw error
@@ -90,7 +129,7 @@ export async function fetchCycles(groupId) {
 export async function fetchCurrentCycleWithPayments(groupId) {
   const { data: cycle, error } = await supabase
     .from('cycles')
-    .select('*, group_members!cycles_collector_member_id_fkey(id, profiles(full_name))')
+    .select('*, group_members!cycles_collector_member_id_fkey(id, profiles(full_name, avatar_url))')
     .eq('group_id', groupId)
     .eq('status', 'open')
     .order('cycle_number', { ascending: false })
@@ -101,7 +140,7 @@ export async function fetchCurrentCycleWithPayments(groupId) {
 
   const { data: payments, error: paymentsError } = await supabase
     .from('payments')
-    .select('*, group_members(id, profiles(full_name))')
+    .select('*, group_members(id, profiles(full_name, avatar_url))')
     .eq('cycle_id', cycle.id)
   if (paymentsError) throw paymentsError
 

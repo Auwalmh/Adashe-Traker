@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { createGroup } from '../lib/groups'
 
@@ -42,7 +42,10 @@ export default function CreateGroup() {
   return (
     <div className="min-h-dvh bg-stone-50 px-5 py-6">
       <div className="max-w-lg mx-auto">
-        <h1 className="text-xl font-semibold text-stone-900 mb-1">Create a group</h1>
+        <Link to="/" className="text-xs text-stone-500 underline">
+          ← Cancel
+        </Link>
+        <h1 className="text-xl font-semibold text-stone-900 mt-2 mb-1">Create a group</h1>
         <p className="text-sm text-stone-500 mb-6">
           You'll be the admin and first member. Add others once it's created, via the invite code.
         </p>

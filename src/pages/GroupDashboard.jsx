@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import QRCode from 'qrcode'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabaseClient'
+import Avatar from '../components/Avatar'
 import {
   fetchGroupDetail,
   fetchCurrentCycleWithPayments,
@@ -13,6 +15,8 @@ import {
   flagDispute,
   resolveDispute,
   getProofPhotoUrl,
+  getGroupJoinLink,
+  adminAddMemberByPhone,
 } from '../lib/groups'
 import { flushQueue, getQueueLength, subscribeToOnline } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
@@ -31,6 +35,11 @@ export default function GroupDashboard() {
   const [error, setError] = useState('')
   const [proofFiles, setProofFiles] = useState({}) // paymentId -> File
   const [busyPaymentId, setBusyPaymentId] = useState(null)
+  const [qrDataUrl, setQrDataUrl] = useState(null)
+  const [showInvite, setShowInvite] = useState(false)
+  const [addPhone, setAddPhone] = useState('')
+  const [addMemberError, setAddMemberError] = useState('')
+  const [addMemberLoading, setAddMemberLoading] = useState(false)
 
   const myMember = useMemo(
     () => members.find((m) => m.user_id === user?.id),
@@ -160,6 +169,44 @@ export default function GroupDashboard() {
     }
   }
 
+  const joinLink = group ? getGroupJoinLink(group.invite_code) : ''
+
+  useEffect(() => {
+    if (!showInvite || !joinLink) return
+    QRCode.toDataURL(joinLink, { margin: 1, width: 220 })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(null))
+  }, [showInvite, joinLink])
+
+  function normalizePhone(raw) {
+    let cleaned = raw.trim().replace(/[\s\-().]/g, '')
+    if (!cleaned.startsWith('+')) cleaned = `+${cleaned}`
+    return cleaned
+  }
+
+  async function handleAddMember(e) {
+    e.preventDefault()
+    setAddMemberError('')
+    setAddMemberLoading(true)
+    try {
+      await adminAddMemberByPhone({ groupId, phone: normalizePhone(addPhone) })
+      setAddPhone('')
+      loadAll()
+    } catch (e2) {
+      setAddMemberError(e2.message ?? 'Could not add that person.')
+    } finally {
+      setAddMemberLoading(false)
+    }
+  }
+
+  async function handleCopyLink() {
+    try {
+      await navigator.clipboard.writeText(joinLink)
+    } catch {
+      // clipboard API may be unavailable; the link is still visible to copy manually
+    }
+  }
+
   if (loading) return <div className="p-6 text-sm text-stone-400">Loading…</div>
   if (error) return <div className="p-6 text-sm text-red-600">{error}</div>
   if (!group) return null
@@ -167,14 +214,50 @@ export default function GroupDashboard() {
   return (
     <div className="min-h-dvh bg-stone-50 pb-16">
       <header className="bg-emerald-900 text-white px-5 py-4">
-        <Link to="/" className="text-xs text-emerald-200 underline">
-          ← All groups
-        </Link>
+        <div className="flex items-center justify-between">
+          <Link to="/" className="text-xs text-emerald-200 underline">
+            ← All groups
+          </Link>
+          <Link to="/profile" className="text-xs text-emerald-200 underline">
+            My profile
+          </Link>
+        </div>
         <h1 className="font-semibold text-lg mt-1">{group.name}</h1>
         <p className="text-xs text-emerald-200">
-          {group.currency} {group.contribution_amount} · {group.frequency} · invite code:{' '}
-          <span className="font-mono">{group.invite_code}</span>
+          {group.currency} {group.contribution_amount} · {group.frequency}
         </p>
+        <button
+          onClick={() => setShowInvite((s) => !s)}
+          className="mt-2 text-xs rounded-md bg-emerald-800 px-2.5 py-1 font-medium"
+        >
+          {showInvite ? 'Hide invite' : 'Invite people'}
+        </button>
+
+        {showInvite && (
+          <div className="mt-3 bg-emerald-800/60 rounded-xl p-3 space-y-3">
+            <div>
+              <p className="text-[11px] text-emerald-200 mb-1">Invite code</p>
+              <p className="font-mono text-sm">{group.invite_code}</p>
+            </div>
+            <div>
+              <p className="text-[11px] text-emerald-200 mb-1">Invite link</p>
+              <div className="flex items-center gap-2">
+                <p className="text-xs break-all">{joinLink}</p>
+                <button
+                  onClick={handleCopyLink}
+                  className="shrink-0 text-[11px] rounded-md bg-white text-emerald-900 px-2 py-1 font-medium"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+            {qrDataUrl && (
+              <div className="flex justify-center">
+                <img src={qrDataUrl} alt="QR code to join this group" className="rounded-lg bg-white p-2" />
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
       {!isOnline && (
@@ -212,10 +295,15 @@ export default function GroupDashboard() {
                 <span className="text-stone-500">Cycle #{current.cycle.cycle_number}</span>
                 <span className="text-stone-500">Due {current.cycle.due_date}</span>
               </div>
-              <div className="text-sm font-medium text-stone-900">
-                Collecting:{' '}
-                {current.cycle.group_members?.profiles?.full_name ?? '—'}
-                {isCollector && <span className="text-emerald-700"> (you)</span>}
+              <div className="flex items-center gap-2 text-sm font-medium text-stone-900">
+                <Avatar
+                  name={current.cycle.group_members?.profiles?.full_name}
+                  url={current.cycle.group_members?.profiles?.avatar_url}
+                />
+                <span>
+                  Collecting: {current.cycle.group_members?.profiles?.full_name ?? '—'}
+                  {isCollector && <span className="text-emerald-700"> (you)</span>}
+                </span>
               </div>
 
               <div>
@@ -244,7 +332,12 @@ export default function GroupDashboard() {
                   return (
                     <li key={p.id} className="py-2.5 flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2">
-                        <div>
+                        <div className="flex items-center gap-2">
+                          <Avatar
+                            name={p.group_members?.profiles?.full_name}
+                            url={p.group_members?.profiles?.avatar_url}
+                          />
+                          <div>
                           <p className="text-sm text-stone-900">
                             {p.group_members?.profiles?.full_name ?? 'Member'}
                             {isMe && <span className="text-stone-400"> (you)</span>}
@@ -257,6 +350,7 @@ export default function GroupDashboard() {
                               Rejected — please recheck and resend
                             </p>
                           )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 text-xs shrink-0">
                           <span
@@ -366,13 +460,39 @@ export default function GroupDashboard() {
                 key={m.id}
                 className="flex items-center justify-between bg-white border border-stone-200 rounded-lg px-3 py-2 text-sm"
               >
-                <span>
+                <span className="flex items-center gap-2">
+                  <Avatar name={m.profiles?.full_name} url={m.profiles?.avatar_url} />
                   {m.position + 1}. {m.profiles?.full_name ?? 'Member'}
                 </span>
                 {m.is_admin && <span className="text-[11px] text-emerald-700 font-medium">Admin</span>}
               </li>
             ))}
           </ul>
+
+          {isAdmin && (
+            <form onSubmit={handleAddMember} className="mt-3 bg-white border border-stone-200 rounded-lg p-3 space-y-2">
+              <p className="text-xs font-medium text-stone-700">Add someone by phone number</p>
+              <div className="flex gap-2">
+                <input
+                  value={addPhone}
+                  onChange={(e) => setAddPhone(e.target.value)}
+                  placeholder="+2348012345678"
+                  className="flex-1 rounded-md border border-stone-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+                <button
+                  type="submit"
+                  disabled={addMemberLoading}
+                  className="shrink-0 rounded-md bg-emerald-800 text-white text-xs font-medium px-3 py-1.5 disabled:opacity-60"
+                >
+                  {addMemberLoading ? 'Adding…' : 'Add'}
+                </button>
+              </div>
+              <p className="text-[11px] text-stone-400">
+                Only works if that phone number already has an account on the app.
+              </p>
+              {addMemberError && <p className="text-xs text-red-600">{addMemberError}</p>}
+            </form>
+          )}
         </section>
 
         <section>

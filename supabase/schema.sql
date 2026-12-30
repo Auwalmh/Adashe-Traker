@@ -12,8 +12,11 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null,
   phone text not null,
+  avatar_url text,
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists avatar_url text;
 
 alter table public.profiles enable row level security;
 
@@ -191,6 +194,66 @@ create policy "group_members_admin_delete"
   on public.group_members for delete
   using (public.is_group_admin(group_id, auth.uid()));
 
+-- Now that group_members exists, also let you see the profile
+-- (name/photo) of anyone who shares at least one group with you —
+-- needed so member lists and payment rows can show real names/
+-- photos instead of falling back to "Member" for everyone but
+-- yourself.
+create policy "profiles_select_fellow_members"
+  on public.profiles for select
+  using (
+    exists (
+      select 1 from public.group_members gm1
+      join public.group_members gm2 on gm1.group_id = gm2.group_id
+      where gm1.user_id = auth.uid() and gm2.user_id = profiles.id
+    )
+  );
+
+-- Admin adding a member directly by phone number needs to look up a
+-- profile that isn't visible under the policies above yet (no shared
+-- group). This function does that one narrow lookup plus the insert
+-- atomically, the same pattern as join_group_by_invite_code.
+create or replace function public.admin_add_member_by_phone(p_group_id uuid, p_phone text)
+returns public.group_members
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid;
+  v_next_position int;
+  v_member public.group_members;
+begin
+  if not public.is_group_admin(p_group_id, auth.uid()) then
+    raise exception 'Only the group admin can add members directly.';
+  end if;
+
+  select id into v_user_id from public.profiles where phone = p_phone limit 1;
+  if v_user_id is null then
+    raise exception 'No account found with that phone number yet.';
+  end if;
+
+  if exists (
+    select 1 from public.group_members
+    where group_id = p_group_id and user_id = v_user_id
+  ) then
+    raise exception 'That person is already a member of this group.';
+  end if;
+
+  select coalesce(max(position), -1) + 1 into v_next_position
+  from public.group_members
+  where group_id = p_group_id;
+
+  insert into public.group_members (group_id, user_id, position, is_admin)
+  values (p_group_id, v_user_id, v_next_position, false)
+  returning * into v_member;
+
+  return v_member;
+end;
+$$;
+
+grant execute on function public.admin_add_member_by_phone(uuid, text) to authenticated;
+
 -- ============================================================
 -- 4. CYCLES
 -- One row per payout cycle for a group. collector_member_id
@@ -334,6 +397,36 @@ create policy "payment_proofs_select_authorized"
       or public.is_group_admin((storage.foldername(name))[1]::uuid, auth.uid())
       or public.is_cycle_collector((storage.foldername(name))[2]::uuid, auth.uid())
     )
+  );
+
+-- ============================================================
+-- 7. PROFILE AVATARS
+-- Public bucket (low sensitivity — just a profile photo), but you
+-- can only upload/replace your own. Path convention: {user_id}/filename
+-- ============================================================
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do nothing;
+
+create policy "avatars_public_read"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'avatars');
+
+create policy "avatars_insert_own"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "avatars_update_own"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
   );
 
 -- ============================================================

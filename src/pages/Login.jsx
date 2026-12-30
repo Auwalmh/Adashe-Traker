@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { requestOtp, verifyOtp, ensureProfile } from '../lib/auth'
 import { useAuth } from '../context/AuthContext'
 
@@ -11,7 +11,9 @@ export default function Login() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const location = useLocation()
   const { refreshProfile } = useAuth()
+  const redirectTo = location.state?.from?.pathname ?? '/'
 
   function normalizePhone(raw) {
     // Strip spaces, dashes, parentheses, dots; ensure a leading +.
@@ -46,7 +48,7 @@ export default function Login() {
       await verifyOtp(phone, code)
       await ensureProfile(fullName || 'Member')
       await refreshProfile()
-      navigate('/')
+      navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(err.message ?? 'Invalid code. Try again.')
     } finally {

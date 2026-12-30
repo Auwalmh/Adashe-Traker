@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { fetchMyGroups } from '../lib/groups'
 import { signOut } from '../lib/auth'
+import Avatar from '../components/Avatar'
 
 export default function Home() {
   const { user, profile } = useAuth()
@@ -19,10 +20,13 @@ export default function Home() {
   return (
     <div className="min-h-dvh bg-stone-50">
       <header className="bg-emerald-900 text-white px-5 py-4 flex items-center justify-between">
-        <div>
-          <p className="text-xs text-emerald-200">Welcome back</p>
-          <h1 className="font-semibold">{profile?.full_name ?? 'Member'}</h1>
-        </div>
+        <Link to="/profile" className="flex items-center gap-3">
+          <Avatar name={profile?.full_name} url={profile?.avatar_url} size="md" />
+          <div>
+            <p className="text-xs text-emerald-200">Welcome back</p>
+            <h1 className="font-semibold">{profile?.full_name ?? 'Member'}</h1>
+          </div>
+        </Link>
         <button onClick={signOut} className="text-xs underline text-emerald-100">
           Sign out
         </button>

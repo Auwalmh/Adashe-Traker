@@ -18,16 +18,16 @@ export default function Home() {
   }, [user])
 
   return (
-    <div className="min-h-dvh bg-stone-50">
-      <header className="bg-emerald-900 text-white px-5 py-4 flex items-center justify-between">
+    <div className="min-h-dvh bg-paper">
+      <header className="bg-forest-dark text-white px-5 py-4 flex items-center justify-between">
         <Link to="/profile" className="flex items-center gap-3">
           <Avatar name={profile?.full_name} url={profile?.avatar_url} size="md" />
           <div>
-            <p className="text-xs text-emerald-200">Welcome back</p>
-            <h1 className="font-semibold">{profile?.full_name ?? 'Member'}</h1>
+            <p className="text-xs text-paper/70">Welcome back</p>
+            <h1 className="font-display text-base">{profile?.full_name ?? 'Member'}</h1>
           </div>
         </Link>
-        <button onClick={signOut} className="text-xs underline text-emerald-100">
+        <button onClick={signOut} className="text-xs underline text-paper/80">
           Sign out
         </button>
       </header>
@@ -36,26 +36,26 @@ export default function Home() {
         <div className="flex gap-3 mb-6">
           <Link
             to="/groups/new"
-            className="flex-1 text-center rounded-lg bg-emerald-800 text-white text-sm font-medium py-2.5"
+            className="flex-1 text-center rounded-lg bg-forest text-white text-sm font-medium py-2.5"
           >
             + Create group
           </Link>
           <Link
             to="/groups/join"
-            className="flex-1 text-center rounded-lg border border-emerald-800 text-emerald-800 text-sm font-medium py-2.5"
+            className="flex-1 text-center rounded-lg border border-forest text-forest text-sm font-medium py-2.5"
           >
             Join with code
           </Link>
         </div>
 
-        <h2 className="text-sm font-semibold text-stone-500 uppercase tracking-wide mb-3">
+        <h2 className="text-base font-display text-ink mb-3">
           Your groups
         </h2>
 
-        {loading && <p className="text-sm text-stone-400">Loading…</p>}
+        {loading && <p className="text-sm text-ink-soft">Loading…</p>}
 
         {!loading && groups.length === 0 && (
-          <p className="text-sm text-stone-400">
+          <p className="text-sm text-ink-soft">
             You're not in any groups yet. Create one or join with an invite code.
           </p>
         )}
@@ -65,18 +65,18 @@ export default function Home() {
             <li key={g.id}>
               <Link
                 to={`/groups/${g.id}`}
-                className="block rounded-xl bg-white border border-stone-200 px-4 py-3 hover:border-emerald-700 transition"
+                className="block rounded-xl bg-paper border border-ink/10 px-4 py-3 hover:border-forest transition"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-stone-900">{g.name}</span>
+                  <span className="font-medium text-ink">{g.name}</span>
                   {g.isAdmin && (
-                    <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    <span className="text-[11px] font-semibold text-forest bg-forest-soft px-2 py-0.5 rounded-full">
                       Admin
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  {g.currency} {g.contribution_amount} · {g.frequency}
+                <p className="text-xs text-ink-soft tabular-amount mt-0.5">
+                  {g.currency} {Number(g.contribution_amount).toLocaleString()} per member, {g.frequency}
                 </p>
               </Link>
             </li>

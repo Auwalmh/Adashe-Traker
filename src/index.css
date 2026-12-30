@@ -1,11 +1,39 @@
 @import "tailwindcss";
 
+@theme {
+  /* Ledger palette: warm paper, deep jade green as the working
+     brand color (money/growth, continuing the app's existing
+     green identity), muted gold as the one accent reserved for
+     progress and confirmations. Deliberately not cream+terracotta. */
+  --color-paper: #fbf7ee;
+  --color-paper-dim: #f1ebdd;
+  --color-ink: #221f1a;
+  --color-ink-soft: #6b6358;
+  --color-forest: #14503d;
+  --color-forest-dark: #0d382a;
+  --color-forest-soft: #e4ece7;
+  --color-gold: #b9802e;
+  --color-gold-soft: #f3e4cc;
+  --color-clay: #9c5a28;
+  --color-rose: #a3342c;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Work Sans", system-ui, sans-serif;
+}
+
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.tabular-amount {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }

@@ -12,13 +12,13 @@ export default function Avatar({ name, url, size = 'sm' }) {
       <img
         src={url}
         alt={name ?? 'Member'}
-        className={`${box} rounded-full object-cover shrink-0 bg-emerald-100`}
+        className={`${box} rounded-full object-cover shrink-0 bg-forest-soft`}
       />
     )
   }
   return (
     <div
-      className={`${box} ${text} rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-semibold shrink-0`}
+      className={`${box} ${text} rounded-full bg-forest-soft text-forest flex items-center justify-center font-semibold shrink-0`}
     >
       {initial}
     </div>

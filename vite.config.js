@@ -15,8 +15,8 @@ export default defineConfig({
         name: 'Adashe Tracker',
         short_name: 'Adashe',
         description: 'Track contributions and payout turns for rotating savings groups.',
-        theme_color: '#1f4d3c',
-        background_color: '#f7f2e7',
+        theme_color: '#14503d',
+        background_color: '#fbf7ee',
         display: 'standalone',
         start_url: '/',
         icons: [

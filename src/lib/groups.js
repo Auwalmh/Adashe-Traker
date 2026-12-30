@@ -146,10 +146,36 @@ export async function startNextCycle({ groupId, members, dueDate }) {
 
 // ---------- Payments (online + offline-queued) ----------
 
-async function _selfReportPaid({ paymentId, paid }) {
+// Uploads an optional proof-of-payment photo to private storage and
+// returns its path, or null if no file was given. Requires network,
+// so it's only attempted when online (the offline queue just stores
+// the paid/unpaid flag and skips the photo if offline).
+async function uploadProofPhoto({ file, groupId, cycleId, userId }) {
+  if (!file) return null
+  const ext = file.name.split('.').pop() || 'jpg'
+  const path = `${groupId}/${cycleId}/${userId}/${Date.now()}.${ext}`
+  const { error } = await supabase.storage.from('payment-proofs').upload(path, file)
+  if (error) throw error
+  return path
+}
+
+export async function getProofPhotoUrl(proofPath) {
+  if (!proofPath) return null
+  const { data, error } = await supabase.storage
+    .from('payment-proofs')
+    .createSignedUrl(proofPath, 60 * 10) // valid 10 minutes
+  if (error) throw error
+  return data.signedUrl
+}
+
+async function _selfReportPaid({ paymentId, paid, proofPath }) {
   const { error } = await supabase
     .from('payments')
-    .update({ self_reported_paid: paid, self_reported_at: new Date().toISOString() })
+    .update({
+      self_reported_paid: paid,
+      self_reported_at: new Date().toISOString(),
+      ...(proofPath ? { proof_path: proofPath } : {}),
+    })
     .eq('id', paymentId)
   if (error) throw error
 }
@@ -162,12 +188,31 @@ async function _confirmReceived({ paymentId, confirmed }) {
   if (error) throw error
 }
 
-export async function selfReportPaid(args) {
+// Collector/admin rejects a self-report: reverts it to unpaid so the
+// member sees it as outstanding again next time they open the group.
+async function _rejectPayment({ paymentId }) {
+  const { error } = await supabase
+    .from('payments')
+    .update({
+      self_reported_paid: false,
+      self_reported_at: null,
+      proof_path: null,
+      collector_confirmed: false,
+      collector_confirmed_at: null,
+      collector_rejected_at: new Date().toISOString(),
+    })
+    .eq('id', paymentId)
+  if (error) throw error
+}
+
+export async function selfReportPaid({ paymentId, paid, file, groupId, cycleId, userId }) {
   if (!navigator.onLine) {
-    enqueueAction('selfReportPaid', args)
+    // Photos need network; queue just the paid flag for now.
+    enqueueAction('selfReportPaid', { paymentId, paid })
     return
   }
-  await _selfReportPaid(args)
+  const proofPath = await uploadProofPhoto({ file, groupId, cycleId, userId })
+  await _selfReportPaid({ paymentId, paid, proofPath })
 }
 
 export async function confirmReceived(args) {
@@ -178,9 +223,18 @@ export async function confirmReceived(args) {
   await _confirmReceived(args)
 }
 
+export async function rejectPayment(args) {
+  if (!navigator.onLine) {
+    enqueueAction('rejectPayment', args)
+    return
+  }
+  await _rejectPayment(args)
+}
+
 export const offlineHandlers = {
   selfReportPaid: _selfReportPaid,
   confirmReceived: _confirmReceived,
+  rejectPayment: _rejectPayment,
 }
 
 export async function flagDispute({ paymentId }) {

@@ -234,12 +234,19 @@ create table if not exists public.payments (
   member_id uuid not null references public.group_members (id),
   self_reported_paid boolean not null default false,
   self_reported_at timestamptz,
+  proof_path text,
   collector_confirmed boolean not null default false,
   collector_confirmed_at timestamptz,
+  collector_rejected_at timestamptz,
   disputed boolean not null default false,
   created_at timestamptz not null default now(),
   unique (cycle_id, member_id)
 );
+
+-- Safe to re-run on a database that already has this table from an
+-- earlier version of this file.
+alter table public.payments add column if not exists proof_path text;
+alter table public.payments add column if not exists collector_rejected_at timestamptz;
 
 alter table public.payments enable row level security;
 
@@ -280,6 +287,52 @@ create policy "payments_admin_insert"
     public.is_group_admin(
       (select group_id from public.cycles where id = cycle_id),
       auth.uid()
+    )
+  );
+
+-- ============================================================
+-- 6. PAYMENT PROOF PHOTOS
+-- Private storage bucket for optional proof-of-payment photos.
+-- Path convention: {group_id}/{cycle_id}/{uploader_user_id}/{filename}
+-- so storage policies can reason about who uploaded what and
+-- which group/cycle it belongs to, without a separate table.
+-- ============================================================
+insert into storage.buckets (id, name, public)
+values ('payment-proofs', 'payment-proofs', false)
+on conflict (id) do nothing;
+
+create or replace function public.is_cycle_collector(p_cycle_id uuid, p_user_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.cycles c
+    join public.group_members gm on gm.id = c.collector_member_id
+    where c.id = p_cycle_id and gm.user_id = p_user_id
+  );
+$$;
+
+create policy "payment_proofs_insert_own"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'payment-proofs'
+    and (storage.foldername(name))[3] = auth.uid()::text
+    and public.is_group_member((storage.foldername(name))[1]::uuid, auth.uid())
+  );
+
+create policy "payment_proofs_select_authorized"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'payment-proofs'
+    and (
+      (storage.foldername(name))[3] = auth.uid()::text
+      or public.is_group_admin((storage.foldername(name))[1]::uuid, auth.uid())
+      or public.is_cycle_collector((storage.foldername(name))[2]::uuid, auth.uid())
     )
   );
 

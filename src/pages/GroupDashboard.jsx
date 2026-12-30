@@ -9,8 +9,10 @@ import {
   startNextCycle,
   selfReportPaid,
   confirmReceived,
+  rejectPayment,
   flagDispute,
   resolveDispute,
+  getProofPhotoUrl,
 } from '../lib/groups'
 import { flushQueue, getQueueLength, subscribeToOnline } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
@@ -27,6 +29,8 @@ export default function GroupDashboard() {
   const [queueLength, setQueueLength] = useState(getQueueLength())
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [error, setError] = useState('')
+  const [proofFiles, setProofFiles] = useState({}) // paymentId -> File
+  const [busyPaymentId, setBusyPaymentId] = useState(null)
 
   const myMember = useMemo(
     () => members.find((m) => m.user_id === user?.id),
@@ -34,6 +38,12 @@ export default function GroupDashboard() {
   )
   const isAdmin = !!myMember?.is_admin
   const isCollector = current?.cycle?.collector_member_id === myMember?.id
+
+  const confirmedTotal = useMemo(() => {
+    if (!current) return 0
+    return current.payments.filter((p) => p.collector_confirmed).length * (group?.contribution_amount ?? 0)
+  }, [current, group])
+  const expectedTotal = (group?.contribution_amount ?? 0) * members.length
 
   const loadAll = useCallback(async () => {
     const detail = await fetchGroupDetail(groupId)
@@ -100,8 +110,24 @@ export default function GroupDashboard() {
       ...c,
       payments: c.payments.map((p) => (p.id === payment.id ? { ...p, self_reported_paid: paid } : p)),
     }))
-    await selfReportPaid({ paymentId: payment.id, paid })
-    setQueueLength(getQueueLength())
+    setBusyPaymentId(payment.id)
+    try {
+      await selfReportPaid({
+        paymentId: payment.id,
+        paid,
+        file: proofFiles[payment.id] ?? null,
+        groupId,
+        cycleId: current.cycle.id,
+        userId: user.id,
+      })
+      setProofFiles((f) => ({ ...f, [payment.id]: null }))
+      setQueueLength(getQueueLength())
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusyPaymentId(null)
+      loadAll()
+    }
   }
 
   async function handleConfirm(payment, confirmed) {
@@ -111,6 +137,27 @@ export default function GroupDashboard() {
     }))
     await confirmReceived({ paymentId: payment.id, confirmed })
     setQueueLength(getQueueLength())
+  }
+
+  async function handleReject(payment) {
+    setCurrent((c) => ({
+      ...c,
+      payments: c.payments.map((p) =>
+        p.id === payment.id ? { ...p, self_reported_paid: false, collector_confirmed: false } : p
+      ),
+    }))
+    await rejectPayment({ paymentId: payment.id })
+    setQueueLength(getQueueLength())
+    loadAll()
+  }
+
+  async function handleViewProof(proofPath) {
+    try {
+      const url = await getProofPhotoUrl(proofPath)
+      window.open(url, '_blank', 'noopener,noreferrer')
+    } catch (e) {
+      setError(e.message)
+    }
   }
 
   if (loading) return <div className="p-6 text-sm text-stone-400">Loading…</div>
@@ -171,50 +218,112 @@ export default function GroupDashboard() {
                 {isCollector && <span className="text-emerald-700"> (you)</span>}
               </div>
 
+              <div>
+                <div className="flex items-center justify-between text-xs text-stone-500 mb-1">
+                  <span>
+                    {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
+                    {expectedTotal.toLocaleString()} collected
+                  </span>
+                  <span>
+                    {expectedTotal > 0 ? Math.round((confirmedTotal / expectedTotal) * 100) : 0}%
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-stone-100 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-700 rounded-full transition-all"
+                    style={{
+                      width: `${expectedTotal > 0 ? Math.min(100, (confirmedTotal / expectedTotal) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
               <ul className="divide-y divide-stone-100">
                 {current.payments.map((p) => {
                   const isMe = p.group_members?.id === myMember?.id
                   return (
-                    <li key={p.id} className="py-2.5 flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm text-stone-900">
-                          {p.group_members?.profiles?.full_name ?? 'Member'}
-                          {isMe && <span className="text-stone-400"> (you)</span>}
-                        </p>
-                        {p.disputed && (
-                          <p className="text-[11px] text-red-600 font-medium">Flagged for admin review</p>
-                        )}
+                    <li key={p.id} className="py-2.5 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm text-stone-900">
+                            {p.group_members?.profiles?.full_name ?? 'Member'}
+                            {isMe && <span className="text-stone-400"> (you)</span>}
+                          </p>
+                          {p.disputed && (
+                            <p className="text-[11px] text-red-600 font-medium">Flagged for admin review</p>
+                          )}
+                          {!p.disputed && p.collector_rejected_at && !p.self_reported_paid && (
+                            <p className="text-[11px] text-amber-700 font-medium">
+                              Rejected — please recheck and resend
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-xs shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-medium ${
+                              p.self_reported_paid
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-stone-100 text-stone-500'
+                            }`}
+                          >
+                            {p.self_reported_paid ? 'Reported paid' : 'Not reported'}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-medium ${
+                              p.collector_confirmed
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-stone-100 text-stone-500'
+                            }`}
+                          >
+                            {p.collector_confirmed ? 'Confirmed' : 'Unconfirmed'}
+                          </span>
+                          {p.proof_path && (isCollector || isAdmin || isMe) && (
+                            <button
+                              onClick={() => handleViewProof(p.proof_path)}
+                              className="underline text-stone-500"
+                            >
+                              View proof
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-xs">
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-medium ${
-                            p.self_reported_paid
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-stone-100 text-stone-500'
-                          }`}
-                        >
-                          {p.self_reported_paid ? 'Reported paid' : 'Not reported'}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-medium ${
-                            p.collector_confirmed
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-stone-100 text-stone-500'
-                          }`}
-                        >
-                          {p.collector_confirmed ? 'Confirmed' : 'Unconfirmed'}
-                        </span>
-                      </div>
+
+                      {isMe && !p.self_reported_paid && (
+                        <div className="w-full flex items-center gap-2">
+                          <label className="text-[11px] text-stone-500 flex-1">
+                            <span className="sr-only">Attach proof (optional)</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              onChange={(e) =>
+                                setProofFiles((f) => ({ ...f, [p.id]: e.target.files?.[0] ?? null }))
+                              }
+                              className="block w-full text-[11px] text-stone-500 file:mr-2 file:rounded-md file:border-0 file:bg-stone-100 file:px-2 file:py-1 file:text-[11px]"
+                            />
+                          </label>
+                        </div>
+                      )}
+
                       <div className="flex gap-1">
                         {isMe && !p.self_reported_paid && (
                           <button
                             onClick={() => handleSelfReport(p, true)}
-                            className="text-xs rounded-md bg-emerald-800 text-white px-2 py-1"
+                            disabled={busyPaymentId === p.id}
+                            className="text-xs rounded-md bg-emerald-800 text-white px-2 py-1 disabled:opacity-60"
                           >
-                            I paid
+                            {busyPaymentId === p.id ? 'Sending…' : 'I paid'}
                           </button>
                         )}
-                        {isCollector && !p.collector_confirmed && (
+                        {isMe && p.collector_rejected_at && !p.self_reported_paid && !p.disputed && (
+                          <button
+                            onClick={() => flagDispute({ paymentId: p.id }).then(loadAll)}
+                            className="text-xs rounded-md border border-amber-300 text-amber-700 px-2 py-1"
+                          >
+                            I already sent this
+                          </button>
+                        )}
+                        {isCollector && p.self_reported_paid && !p.collector_confirmed && (
                           <button
                             onClick={() => handleConfirm(p, true)}
                             className="text-xs rounded-md bg-emerald-700 text-white px-2 py-1"
@@ -224,10 +333,10 @@ export default function GroupDashboard() {
                         )}
                         {isCollector && p.self_reported_paid && !p.collector_confirmed && (
                           <button
-                            onClick={() => flagDispute({ paymentId: p.id }).then(loadAll)}
+                            onClick={() => handleReject(p)}
                             className="text-xs rounded-md border border-red-300 text-red-700 px-2 py-1"
                           >
-                            Flag issue
+                            Reject
                           </button>
                         )}
                         {isAdmin && p.disputed && (

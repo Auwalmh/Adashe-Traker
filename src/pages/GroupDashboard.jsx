@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabaseClient'
@@ -7,7 +7,6 @@ import Avatar from '../components/Avatar'
 import {
   fetchGroupDetail,
   fetchCurrentCycleWithPayments,
-  fetchCycles,
   startNextCycle,
   finishCycleAndStartNext,
   selfReportPaid,
@@ -17,11 +16,11 @@ import {
   resolveDispute,
   getProofPhotoUrl,
   getGroupJoinLink,
-  adminAddMemberByPhone,
   updateGroupBankDetails,
   fetchAnnouncements,
   postAnnouncement,
   deleteAnnouncement,
+  leaveGroup,
 } from '../lib/groups'
 import { flushQueue, getQueueLength, subscribeToOnline } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
@@ -29,28 +28,27 @@ import { offlineHandlers } from '../lib/groups'
 export default function GroupDashboard() {
   const { groupId } = useParams()
   const { user } = useAuth()
+  const navigate = useNavigate()
 
   const [group, setGroup] = useState(null)
   const [members, setMembers] = useState([])
   const [current, setCurrent] = useState(null) // { cycle, payments }
-  const [history, setHistory] = useState([])
   const [loading, setLoading] = useState(true)
   const [queueLength, setQueueLength] = useState(getQueueLength())
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [error, setError] = useState('')
-  const [proofFiles, setProofFiles] = useState({}) // paymentId -> File
   const [busyPaymentId, setBusyPaymentId] = useState(null)
   const [qrDataUrl, setQrDataUrl] = useState(null)
   const [showInvite, setShowInvite] = useState(false)
-  const [addPhone, setAddPhone] = useState('')
-  const [addMemberError, setAddMemberError] = useState('')
-  const [addMemberLoading, setAddMemberLoading] = useState(false)
   const [announcements, setAnnouncements] = useState([])
   const [newAnnouncement, setNewAnnouncement] = useState('')
   const [postingAnnouncement, setPostingAnnouncement] = useState(false)
   const [editingBank, setEditingBank] = useState(false)
   const [bankForm, setBankForm] = useState({ bankName: '', bankAccountName: '', bankAccountNumber: '' })
   const [savingBank, setSavingBank] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+
+  const fileInputRefs = useRef({})
 
   const myMember = useMemo(
     () => members.find((m) => m.user_id === user?.id),
@@ -80,8 +78,6 @@ export default function GroupDashboard() {
     )
     const curr = await fetchCurrentCycleWithPayments(groupId)
     setCurrent(curr)
-    const hist = await fetchCycles(groupId)
-    setHistory(hist)
     const notices = await fetchAnnouncements(groupId)
     setAnnouncements(notices)
   }, [groupId, editingBank])
@@ -200,22 +196,29 @@ export default function GroupDashboard() {
     }
   }
 
-  async function handleSelfReport(payment, paid) {
+  // Tapping "I paid" opens the photo picker directly — choosing a
+  // photo uploads it and marks the payment paid in one step, no
+  // separate submit tap. "Mark as paid without a photo" is the
+  // fallback for when there's nothing to attach.
+  function triggerProofPicker(paymentId) {
+    fileInputRefs.current[paymentId]?.click()
+  }
+
+  async function handleSelfReport(payment, file) {
     setCurrent((c) => ({
       ...c,
-      payments: c.payments.map((p) => (p.id === payment.id ? { ...p, self_reported_paid: paid } : p)),
+      payments: c.payments.map((p) => (p.id === payment.id ? { ...p, self_reported_paid: true } : p)),
     }))
     setBusyPaymentId(payment.id)
     try {
       await selfReportPaid({
         paymentId: payment.id,
-        paid,
-        file: proofFiles[payment.id] ?? null,
+        paid: true,
+        file: file ?? null,
         groupId,
         cycleId: current.cycle.id,
         userId: user.id,
       })
-      setProofFiles((f) => ({ ...f, [payment.id]: null }))
       setQueueLength(getQueueLength())
     } catch (e) {
       setError(e.message)
@@ -255,6 +258,19 @@ export default function GroupDashboard() {
     }
   }
 
+  async function handleExitGroup() {
+    const ok = window.confirm(
+      'Leave this group? You will lose access to its history unless someone adds you back.'
+    )
+    if (!ok) return
+    try {
+      await leaveGroup(groupId)
+      navigate('/')
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   const joinLink = group ? getGroupJoinLink(group.invite_code) : ''
 
   useEffect(() => {
@@ -263,27 +279,6 @@ export default function GroupDashboard() {
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(null))
   }, [showInvite, joinLink])
-
-  function normalizePhone(raw) {
-    let cleaned = raw.trim().replace(/[\s\-().]/g, '')
-    if (!cleaned.startsWith('+')) cleaned = `+${cleaned}`
-    return cleaned
-  }
-
-  async function handleAddMember(e) {
-    e.preventDefault()
-    setAddMemberError('')
-    setAddMemberLoading(true)
-    try {
-      await adminAddMemberByPhone({ groupId, phone: normalizePhone(addPhone) })
-      setAddPhone('')
-      loadAll()
-    } catch (e2) {
-      setAddMemberError(e2.message ?? 'Could not add that person.')
-    } finally {
-      setAddMemberLoading(false)
-    }
-  }
 
   async function handleCopyLink() {
     try {
@@ -294,21 +289,96 @@ export default function GroupDashboard() {
   }
 
   if (loading) return <div className="p-6 text-sm text-ink-soft">Loading…</div>
-  if (error) return <div className="p-6 text-sm text-rose">{error}</div>
+  if (error && !group) return <div className="p-6 text-sm text-rose">{error}</div>
   if (!group) return null
 
   return (
     <div className="min-h-dvh bg-paper pb-16">
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-40 flex">
+          <div className="absolute inset-0 bg-ink/40" onClick={() => setSidebarOpen(false)} />
+          <nav className="relative z-10 w-72 max-w-[80%] h-full bg-paper border-r border-ink/10 p-5 overflow-y-auto">
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="font-display text-lg text-ink truncate pr-2">{group.name}</h2>
+              <button
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Close menu"
+                className="text-ink-soft text-lg shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="space-y-1">
+              <a
+                href="#current-cycle"
+                onClick={() => setSidebarOpen(false)}
+                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+              >
+                Current cycle
+              </a>
+              <a
+                href="#where-to-pay"
+                onClick={() => setSidebarOpen(false)}
+                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+              >
+                Where to pay
+              </a>
+              <a
+                href="#announcements"
+                onClick={() => setSidebarOpen(false)}
+                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+              >
+                Announcements
+              </a>
+              <Link
+                to={`/groups/${groupId}/members`}
+                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+              >
+                Members
+              </Link>
+              <Link
+                to={`/groups/${groupId}/history`}
+                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+              >
+                History
+              </Link>
+              <Link
+                to={`/groups/${groupId}/info`}
+                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+              >
+                Group info
+              </Link>
+              <button
+                onClick={() => {
+                  setSidebarOpen(false)
+                  handleExitGroup()
+                }}
+                className="w-full text-left rounded-lg px-3 py-2.5 text-sm text-rose hover:bg-rose/5 mt-2"
+              >
+                Exit group
+              </button>
+            </div>
+          </nav>
+        </div>
+      )}
+
       <header className="bg-forest-dark text-white px-5 py-4">
-        <div className="flex items-center justify-between">
-          <Link to="/" className="text-xs text-paper/70 underline">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open menu"
+            className="text-xs text-paper/80 shrink-0"
+          >
+            ☰
+          </button>
+          <Link to="/" className="text-xs text-paper/70 underline shrink-0">
             ← All groups
           </Link>
-          <Link to="/profile" className="text-xs text-paper/70 underline">
-            My profile
+          <Link to={`/groups/${groupId}/info`} className="shrink-0">
+            <Avatar name={group.name} url={group.photo_url} size="sm" />
           </Link>
         </div>
-        <h1 className="font-display text-xl mt-1">{group.name}</h1>
+        <h1 className="font-display text-xl mt-2">{group.name}</h1>
         <p className="text-sm text-paper/80 tabular-amount mt-0.5">
           {group.currency} {Number(group.contribution_amount).toLocaleString()}{' '}
           <span className="text-paper/60">per member, {group.frequency}</span>
@@ -357,63 +427,16 @@ export default function GroupDashboard() {
           Syncing {queueLength} pending action{queueLength > 1 ? 's' : ''}…
         </div>
       )}
+      {error && (
+        <div className="bg-rose/10 text-rose text-xs text-center py-1.5 px-4">{error}</div>
+      )}
 
       <main className="px-5 py-6 max-w-lg mx-auto space-y-8">
-        {(announcements.length > 0 || isAdmin) && (
-          <section>
-            <h2 className="text-base font-display text-ink mb-3">Announcements</h2>
-            <ul className="space-y-2 mb-3">
-              {announcements.map((a) => (
-                <li
-                  key={a.id}
-                  className="bg-gold-soft border border-gold/40 rounded-xl px-4 py-3 text-sm text-ink"
-                >
-                  <p>{a.message}</p>
-                  <div className="flex items-center justify-between mt-1.5">
-                    <p className="text-[11px] text-ink-soft">
-                      {a.profiles?.full_name ?? 'Admin'} ·{' '}
-                      {new Date(a.created_at).toLocaleDateString()}
-                    </p>
-                    {isAdmin && (
-                      <button
-                        onClick={() => handleDeleteAnnouncement(a.id)}
-                        className="text-[11px] text-ink-soft underline"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {isAdmin && (
-              <form onSubmit={handlePostAnnouncement} className="flex gap-2">
-                <input
-                  value={newAnnouncement}
-                  onChange={(e) => setNewAnnouncement(e.target.value)}
-                  placeholder="Post an announcement to the group…"
-                  className="flex-1 rounded-lg border border-ink/20 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
-                />
-                <button
-                  type="submit"
-                  disabled={postingAnnouncement}
-                  className="shrink-0 rounded-lg bg-forest text-white text-sm font-medium px-3 py-2 disabled:opacity-60"
-                >
-                  Post
-                </button>
-              </form>
-            )}
-          </section>
-        )}
-
-        <section>
+        <section id="where-to-pay">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base font-display text-ink">Where to pay</h2>
             {isAdmin && !editingBank && (
-              <button
-                onClick={() => setEditingBank(true)}
-                className="text-xs text-forest underline"
-              >
+              <button onClick={() => setEditingBank(true)} className="text-xs text-forest underline">
                 Edit
               </button>
             )}
@@ -425,25 +448,20 @@ export default function GroupDashboard() {
                 <>
                   <p className="text-ink">{group.bank_name}</p>
                   <p className="text-ink-soft">{group.bank_account_name}</p>
-                  <p className="text-ink tabular-amount font-medium mt-1">
-                    {group.bank_account_number}
-                  </p>
+                  <p className="text-ink tabular-amount font-medium mt-1">{group.bank_account_number}</p>
                 </>
               ) : (
                 <p className="text-ink-soft">
                   {isAdmin
                     ? 'Add your bank details so members know where to send payments.'
-                    : 'The admin hasn\u2019t added payment details yet.'}
+                    : "The admin hasn't added payment details yet."}
                 </p>
               )}
             </div>
           )}
 
           {editingBank && (
-            <form
-              onSubmit={handleSaveBank}
-              className="bg-paper border border-ink/10 rounded-xl p-4 space-y-3"
-            >
+            <form onSubmit={handleSaveBank} className="bg-paper border border-ink/10 rounded-xl p-4 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-ink mb-1">Bank name</label>
                 <input
@@ -488,10 +506,8 @@ export default function GroupDashboard() {
           )}
         </section>
 
-        <section>
-          <h2 className="text-base font-display text-ink mb-3">
-            Current cycle
-          </h2>
+        <section id="current-cycle">
+          <h2 className="text-base font-display text-ink mb-3">Current cycle</h2>
 
           {!current && isAdmin && (
             <button
@@ -528,9 +544,7 @@ export default function GroupDashboard() {
                     {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
                     {expectedTotal.toLocaleString()} collected
                   </span>
-                  <span>
-                    {expectedTotal > 0 ? Math.round((confirmedTotal / expectedTotal) * 100) : 0}%
-                  </span>
+                  <span>{expectedTotal > 0 ? Math.round((confirmedTotal / expectedTotal) * 100) : 0}%</span>
                 </div>
                 <div className="h-2 rounded-full bg-paper-dim overflow-hidden">
                   <div
@@ -554,76 +568,75 @@ export default function GroupDashboard() {
                             url={p.group_members?.profiles?.avatar_url}
                           />
                           <div>
-                          <p className="text-sm text-ink">
-                            {p.group_members?.profiles?.full_name ?? 'Member'}
-                            {isMe && <span className="text-ink-soft"> (you)</span>}
-                          </p>
-                          {p.disputed && (
-                            <p className="text-[11px] text-rose font-medium">Flagged for admin review</p>
-                          )}
-                          {!p.disputed && p.collector_rejected_at && !p.self_reported_paid && (
-                            <p className="text-[11px] text-clay font-medium">
-                              Rejected — please recheck and resend
+                            <p className="text-sm text-ink">
+                              {p.group_members?.profiles?.full_name ?? 'Member'}
+                              {isMe && <span className="text-ink-soft"> (you)</span>}
                             </p>
-                          )}
+                            {p.disputed && (
+                              <p className="text-[11px] text-rose font-medium">Flagged for admin review</p>
+                            )}
+                            {!p.disputed && p.collector_rejected_at && !p.self_reported_paid && (
+                              <p className="text-[11px] text-clay font-medium">
+                                Rejected — please recheck and resend
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 text-xs shrink-0">
                           <span
                             className={`px-2 py-0.5 rounded-full font-medium ${
-                              p.self_reported_paid
-                                ? 'bg-forest-soft text-forest'
-                                : 'bg-paper-dim text-ink-soft'
+                              p.self_reported_paid ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
                             }`}
                           >
                             {p.self_reported_paid ? 'Reported paid' : 'Not reported'}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-full font-medium ${
-                              p.collector_confirmed
-                                ? 'bg-forest-soft text-forest'
-                                : 'bg-paper-dim text-ink-soft'
+                              p.collector_confirmed ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
                             }`}
                           >
                             {p.collector_confirmed ? 'Confirmed' : 'Unconfirmed'}
                           </span>
                           {p.proof_path && (isCollector || isAdmin || isMe) && (
-                            <button
-                              onClick={() => handleViewProof(p.proof_path)}
-                              className="underline text-ink-soft"
-                            >
+                            <button onClick={() => handleViewProof(p.proof_path)} className="underline text-ink-soft">
                               View proof
                             </button>
                           )}
                         </div>
                       </div>
 
-                      {isMe && !p.self_reported_paid && (
-                        <div className="w-full flex items-center gap-2">
-                          <label className="text-[11px] text-ink-soft flex-1">
-                            <span className="sr-only">Attach proof (optional)</span>
+                      <div className="flex items-center gap-3">
+                        {isMe && !p.self_reported_paid && (
+                          <>
                             <input
+                              ref={(el) => {
+                                fileInputRefs.current[p.id] = el
+                              }}
                               type="file"
                               accept="image/*"
                               capture="environment"
-                              onChange={(e) =>
-                                setProofFiles((f) => ({ ...f, [p.id]: e.target.files?.[0] ?? null }))
-                              }
-                              className="block w-full text-[11px] text-ink-soft file:mr-2 file:rounded-md file:border-0 file:bg-paper-dim file:px-2 file:py-1 file:text-[11px]"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0]
+                                e.target.value = ''
+                                if (file) handleSelfReport(p, file)
+                              }}
                             />
-                          </label>
-                        </div>
-                      )}
-
-                      <div className="flex gap-1">
-                        {isMe && !p.self_reported_paid && (
-                          <button
-                            onClick={() => handleSelfReport(p, true)}
-                            disabled={busyPaymentId === p.id}
-                            className="text-xs rounded-md bg-forest text-white px-2 py-1 disabled:opacity-60"
-                          >
-                            {busyPaymentId === p.id ? 'Sending…' : 'I paid'}
-                          </button>
+                            <button
+                              onClick={() => triggerProofPicker(p.id)}
+                              disabled={busyPaymentId === p.id}
+                              className="text-xs rounded-md bg-forest text-white px-2 py-1 disabled:opacity-60"
+                            >
+                              {busyPaymentId === p.id ? 'Uploading…' : 'I paid'}
+                            </button>
+                            <button
+                              onClick={() => handleSelfReport(p, null)}
+                              disabled={busyPaymentId === p.id}
+                              className="text-[11px] text-ink-soft underline disabled:opacity-60"
+                            >
+                              Mark as paid without a photo
+                            </button>
+                          </>
                         )}
                         {isMe && p.collector_rejected_at && !p.self_reported_paid && !p.disputed && (
                           <button
@@ -675,77 +688,49 @@ export default function GroupDashboard() {
           )}
         </section>
 
-        <section>
-          <h2 className="text-base font-display text-ink mb-3">
-            Members ({members.length})
-          </h2>
-          <ul className="space-y-1.5">
-            {members.map((m) => (
-              <li
-                key={m.id}
-                className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg px-3 py-2 text-sm"
-              >
-                <span className="flex items-center gap-2">
-                  <Avatar name={m.profiles?.full_name} url={m.profiles?.avatar_url} />
-                  {m.position + 1}. {m.profiles?.full_name ?? 'Member'}
-                </span>
-                {m.is_admin && <span className="text-[11px] text-forest font-medium">Admin</span>}
+        <section id="announcements">
+          <h2 className="text-base font-display text-ink mb-3">Announcements</h2>
+          {announcements.length === 0 && (
+            <p className="text-sm text-ink-soft mb-3">No announcements yet.</p>
+          )}
+          <ul className="space-y-2 mb-3">
+            {announcements.map((a) => (
+              <li key={a.id} className="bg-gold-soft border border-gold/40 rounded-xl px-4 py-3 text-sm text-ink">
+                <p className="whitespace-pre-wrap">{a.message}</p>
+                <div className="flex items-center justify-between mt-1.5">
+                  <p className="text-[11px] text-ink-soft">
+                    {a.profiles?.full_name ?? 'Admin'} · {new Date(a.created_at).toLocaleDateString()}
+                  </p>
+                  {isAdmin && (
+                    <button
+                      onClick={() => handleDeleteAnnouncement(a.id)}
+                      className="text-[11px] text-ink-soft underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
-
           {isAdmin && (
-            <form onSubmit={handleAddMember} className="mt-3 bg-paper border border-ink/10 rounded-lg p-3 space-y-2">
-              <p className="text-xs font-medium text-ink">Add someone by phone number</p>
-              <div className="flex gap-2">
-                <input
-                  value={addPhone}
-                  onChange={(e) => setAddPhone(e.target.value)}
-                  placeholder="+2348012345678"
-                  className="flex-1 rounded-md border border-ink/20 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-forest"
-                />
-                <button
-                  type="submit"
-                  disabled={addMemberLoading}
-                  className="shrink-0 rounded-md bg-forest text-white text-xs font-medium px-3 py-1.5 disabled:opacity-60"
-                >
-                  {addMemberLoading ? 'Adding…' : 'Add'}
-                </button>
-              </div>
-              <p className="text-[11px] text-ink-soft">
-                Only works if that phone number already has an account on the app.
-              </p>
-              {addMemberError && <p className="text-xs text-rose">{addMemberError}</p>}
+            <form onSubmit={handlePostAnnouncement} className="space-y-2">
+              <textarea
+                value={newAnnouncement}
+                onChange={(e) => setNewAnnouncement(e.target.value)}
+                placeholder="Post an announcement to the group…"
+                rows={3}
+                className="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-forest"
+              />
+              <button
+                type="submit"
+                disabled={postingAnnouncement}
+                className="w-full rounded-lg bg-forest text-white text-sm font-medium px-3 py-2 disabled:opacity-60"
+              >
+                {postingAnnouncement ? 'Posting…' : 'Post'}
+              </button>
             </form>
           )}
-        </section>
-
-        <section>
-          <h2 className="text-base font-display text-ink mb-3">History</h2>
-          {history.length === 0 && <p className="text-sm text-ink-soft">No past cycles yet.</p>}
-          <ul className="space-y-1.5">
-            {history.map((c) => (
-              <li
-                key={c.id}
-                className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg px-3 py-2 text-sm"
-              >
-                <span>
-                  Cycle #{c.cycle_number} — {c.group_members?.profiles?.full_name ?? '—'}
-                </span>
-                <span
-                  className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                    c.status === 'completed'
-                      ? 'bg-forest-soft text-forest'
-                      : c.status === 'disputed'
-                        ? 'bg-red-50 text-red-700'
-                        : 'bg-paper-dim text-ink-soft'
-                  }`}
-                >
-                  {c.status}
-                </span>
-              </li>
-            ))}
-          </ul>
         </section>
       </main>
     </div>

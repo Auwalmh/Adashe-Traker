@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { requestOtp, verifyOtp, ensureProfile } from '../lib/auth'
 import { useAuth } from '../context/AuthContext'
+import PhoneInput from '../components/PhoneInput'
 
 function TurnsMotif() {
   // Three offset, broken arcs standing for members taking turns in a
@@ -42,23 +43,16 @@ export default function Login() {
   const { refreshProfile } = useAuth()
   const redirectTo = location.state?.from?.pathname ?? '/'
 
-  function normalizePhone(raw) {
-    // Strip spaces, dashes, parentheses, dots; ensure a leading +.
-    let cleaned = raw.trim().replace(/[\s\-().]/g, '')
-    if (!cleaned.startsWith('+')) {
-      cleaned = `+${cleaned}`
-    }
-    return cleaned
-  }
-
   async function handleSendCode(e) {
     e.preventDefault()
     setError('')
+    if (!phone) {
+      setError('Enter your phone number.')
+      return
+    }
     setLoading(true)
     try {
-      const normalized = normalizePhone(phone)
-      setPhone(normalized)
-      await requestOtp(normalized)
+      await requestOtp(phone)
       setStep('otp')
     } catch (err) {
       setError(err.message ?? 'Could not send code. Check the number and try again.')
@@ -116,17 +110,7 @@ export default function Login() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-ink mb-1">Phone number</label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="+2348012345678"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full rounded-lg border border-ink/20 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
-                />
-                <p className="mt-1 text-xs text-ink-soft">
-                  Include your country code, e.g. +234 for Nigeria.
-                </p>
+                <PhoneInput onChange={setPhone} />
               </div>
               {error && <p className="text-sm text-rose">{error}</p>}
               <button

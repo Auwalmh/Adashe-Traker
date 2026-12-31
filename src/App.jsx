@@ -5,6 +5,9 @@ import Home from './pages/Home'
 import CreateGroup from './pages/CreateGroup'
 import JoinGroup from './pages/JoinGroup'
 import GroupDashboard from './pages/GroupDashboard'
+import GroupMembers from './pages/GroupMembers'
+import GroupHistory from './pages/GroupHistory'
+import GroupInfo from './pages/GroupInfo'
 import Profile from './pages/Profile'
 
 function RequireAuth({ children }) {
@@ -56,6 +59,30 @@ export default function App() {
         element={
           <RequireAuth>
             <GroupDashboard />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/members"
+        element={
+          <RequireAuth>
+            <GroupMembers />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/history"
+        element={
+          <RequireAuth>
+            <GroupHistory />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/info"
+        element={
+          <RequireAuth>
+            <GroupInfo />
           </RequireAuth>
         }
       />

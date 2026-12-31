@@ -477,6 +477,124 @@ create policy "announcements_delete_admin"
 alter publication supabase_realtime add table public.announcements;
 
 -- ============================================================
+-- 9. GROUP PROFILE (photo + description)
+-- Public bucket, same pattern as avatars, but only a group admin
+-- may upload/replace the photo. Path convention: {group_id}/filename
+-- ============================================================
+alter table public.groups add column if not exists photo_url text;
+alter table public.groups add column if not exists description text;
+
+insert into storage.buckets (id, name, public)
+values ('group-photos', 'group-photos', true)
+on conflict (id) do nothing;
+
+create policy "group_photos_public_read"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'group-photos');
+
+create policy "group_photos_admin_insert"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'group-photos'
+    and public.is_group_admin((storage.foldername(name))[1]::uuid, auth.uid())
+  );
+
+create policy "group_photos_admin_update"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'group-photos'
+    and public.is_group_admin((storage.foldername(name))[1]::uuid, auth.uid())
+  );
+
+-- ============================================================
+-- 10. CO-ADMIN PROMOTION
+-- group_members.is_admin already supports more than one admin per
+-- group; this adds a safe way to flip it, blocking removal of a
+-- group's very last admin.
+-- ============================================================
+create or replace function public.set_member_admin(p_group_id uuid, p_member_id uuid, p_make_admin boolean)
+returns public.group_members
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin_count int;
+  v_member public.group_members;
+begin
+  if not public.is_group_admin(p_group_id, auth.uid()) then
+    raise exception 'Only a group admin can change admin status.';
+  end if;
+
+  if not p_make_admin then
+    select count(*) into v_admin_count
+    from public.group_members
+    where group_id = p_group_id and is_admin = true;
+
+    if v_admin_count <= 1 then
+      raise exception 'A group must keep at least one admin. Promote someone else first.';
+    end if;
+  end if;
+
+  update public.group_members
+  set is_admin = p_make_admin
+  where id = p_member_id and group_id = p_group_id
+  returning * into v_member;
+
+  if v_member is null then
+    raise exception 'Member not found in this group.';
+  end if;
+
+  return v_member;
+end;
+$$;
+
+grant execute on function public.set_member_admin(uuid, uuid, boolean) to authenticated;
+
+-- ============================================================
+-- 11. LEAVE GROUP
+-- A member removes themselves. Blocked if they are the group's
+-- only remaining admin (they must promote someone else first).
+-- ============================================================
+create or replace function public.leave_group(p_group_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_is_admin boolean;
+  v_admin_count int;
+begin
+  select is_admin into v_is_admin
+  from public.group_members
+  where group_id = p_group_id and user_id = auth.uid();
+
+  if v_is_admin is null then
+    raise exception 'You are not a member of this group.';
+  end if;
+
+  if v_is_admin then
+    select count(*) into v_admin_count
+    from public.group_members
+    where group_id = p_group_id and is_admin = true;
+
+    if v_admin_count <= 1 then
+      raise exception 'You are the only admin. Promote someone else to admin before leaving.';
+    end if;
+  end if;
+
+  delete from public.group_members
+  where group_id = p_group_id and user_id = auth.uid();
+end;
+$$;
+
+grant execute on function public.leave_group(uuid) to authenticated;
+
+-- ============================================================
 -- Grants: RLS policies only matter once the role is allowed to
 -- touch the table at all. Running this file through the SQL
 -- Editor does NOT auto-grant privileges the way the Table

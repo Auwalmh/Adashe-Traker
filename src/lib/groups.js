@@ -40,6 +40,66 @@ export async function adminAddMemberByPhone({ groupId, phone }) {
   if (error) throw error
 }
 
+// Promotes or demotes a member to/from admin. The server blocks
+// demoting the group's last remaining admin.
+export async function setMemberAdmin({ groupId, memberId, makeAdmin }) {
+  const { error } = await supabase.rpc('set_member_admin', {
+    p_group_id: groupId,
+    p_member_id: memberId,
+    p_make_admin: makeAdmin,
+  })
+  if (error) throw error
+}
+
+// A member removes themselves from a group. The server blocks this
+// if the caller is the group's only remaining admin.
+export async function leaveGroup(groupId) {
+  const { error } = await supabase.rpc('leave_group', { p_group_id: groupId })
+  if (error) throw error
+}
+
+// ---------- Group profile (photo + description) ----------
+
+export async function updateGroupInfo({ groupId, name, description, photoFile }) {
+  let photoUrl
+  if (photoFile) {
+    const ext = photoFile.name.split('.').pop() || 'jpg'
+    const path = `${groupId}/${Date.now()}.${ext}`
+    const { error: uploadError } = await supabase.storage
+      .from('group-photos')
+      .upload(path, photoFile, { upsert: true })
+    if (uploadError) throw uploadError
+    const { data } = supabase.storage.from('group-photos').getPublicUrl(path)
+    photoUrl = data.publicUrl
+  }
+
+  const { error } = await supabase
+    .from('groups')
+    .update({ name, description, ...(photoUrl ? { photo_url: photoUrl } : {}) })
+    .eq('id', groupId)
+  if (error) throw error
+}
+
+// Rough lifetime total: every confirmed payment across every cycle
+// the group has ever had, at the group's current contribution amount.
+export async function fetchGroupLifetimeTotal(groupId, contributionAmount) {
+  const { data: cycles, error } = await supabase
+    .from('cycles')
+    .select('id')
+    .eq('group_id', groupId)
+  if (error) throw error
+  const cycleIds = cycles.map((c) => c.id)
+  if (cycleIds.length === 0) return 0
+
+  const { count, error: countError } = await supabase
+    .from('payments')
+    .select('id', { count: 'exact', head: true })
+    .in('cycle_id', cycleIds)
+    .eq('collector_confirmed', true)
+  if (countError) throw countError
+  return (count ?? 0) * contributionAmount
+}
+
 // ---------- Bank details ----------
 
 export async function updateGroupBankDetails({

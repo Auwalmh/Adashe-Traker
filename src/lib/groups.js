@@ -195,6 +195,18 @@ export async function fetchCurrentCycleWithPayments(groupId) {
  * order as collector and creates a payments row (unpaid) for every
  * member so the dashboard has something to render immediately.
  */
+// Closes the current cycle and immediately opens the next one for
+// the next member in the rotation. forceIncomplete lets the admin
+// proceed even if not everyone has been confirmed paid yet.
+export async function finishCycleAndStartNext({ cycleId, groupId, members, dueDate }) {
+  const { error } = await supabase
+    .from('cycles')
+    .update({ status: 'completed' })
+    .eq('id', cycleId)
+  if (error) throw error
+  return startNextCycle({ groupId, members, dueDate })
+}
+
 export async function startNextCycle({ groupId, members, dueDate }) {
   const { data: lastCycle } = await supabase
     .from('cycles')

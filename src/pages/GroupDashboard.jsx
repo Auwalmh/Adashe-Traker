@@ -9,6 +9,7 @@ import {
   fetchCurrentCycleWithPayments,
   fetchCycles,
   startNextCycle,
+  finishCycleAndStartNext,
   selfReportPaid,
   confirmReceived,
   rejectPayment,
@@ -168,6 +169,27 @@ export default function GroupDashboard() {
   async function handleStartCycle() {
     try {
       await startNextCycle({
+        groupId,
+        members,
+        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      })
+      loadAll()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  async function handleFinishCycle() {
+    const unconfirmed = current.payments.filter((p) => !p.collector_confirmed).length
+    if (unconfirmed > 0) {
+      const ok = window.confirm(
+        `${unconfirmed} member${unconfirmed > 1 ? 's' : ''} not yet confirmed as paid. Close this cycle and start the next one anyway?`
+      )
+      if (!ok) return
+    }
+    try {
+      await finishCycleAndStartNext({
+        cycleId: current.cycle.id,
         groupId,
         members,
         dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
@@ -640,6 +662,15 @@ export default function GroupDashboard() {
                   )
                 })}
               </ul>
+
+              {isAdmin && (
+                <button
+                  onClick={handleFinishCycle}
+                  className="w-full rounded-lg border border-forest text-forest text-sm font-medium py-2"
+                >
+                  Finish cycle #{current.cycle.cycle_number} & start next
+                </button>
+              )}
             </div>
           )}
         </section>

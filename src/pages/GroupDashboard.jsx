@@ -182,36 +182,44 @@ export default function GroupDashboard() {
                 ← All groups
               </Link>
 
-              <button
-                onClick={() => setShowInvite((s) => !s)}
-                className="w-full text-left rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                {showInvite ? 'Hide invite' : 'Invite people'}
-              </button>
-              {showInvite && (
-                <div className="mx-3 mb-2 bg-paper-dim rounded-xl p-3 space-y-3">
-                  <div>
-                    <p className="text-[11px] text-ink-soft mb-1">Invite code</p>
-                    <p className="font-mono text-sm text-ink">{group.invite_code}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-ink-soft mb-1">Invite link</p>
-                    <div className="flex items-center gap-2">
-                      <p className="text-xs text-ink break-all">{joinLink}</p>
-                      <button
-                        onClick={handleCopyLink}
-                        className="shrink-0 text-[11px] rounded-md bg-forest text-white px-2 py-1 font-medium"
-                      >
-                        Copy
-                      </button>
-                    </div>
-                  </div>
-                  {qrDataUrl && (
-                    <div className="flex justify-center">
-                      <img src={qrDataUrl} alt="QR code to join this group" className="rounded-lg bg-white p-2" />
+              {isAdmin && (
+                <>
+                  <button
+                    onClick={() => setShowInvite((s) => !s)}
+                    className="w-full text-left rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+                  >
+                    {showInvite ? 'Hide invite' : 'Invite people'}
+                  </button>
+                  {showInvite && (
+                    <div className="mx-3 mb-2 bg-paper-dim rounded-xl p-3 space-y-3">
+                      <div>
+                        <p className="text-[11px] text-ink-soft mb-1">Invite code</p>
+                        <p className="font-mono text-sm text-ink">{group.invite_code}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-ink-soft mb-1">Invite link</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs text-ink break-all">{joinLink}</p>
+                          <button
+                            onClick={handleCopyLink}
+                            className="shrink-0 text-[11px] rounded-md bg-forest text-white px-2 py-1 font-medium"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      </div>
+                      {qrDataUrl && (
+                        <div className="flex justify-center">
+                          <img
+                            src={qrDataUrl}
+                            alt="QR code to join this group"
+                            className="rounded-lg bg-white p-2"
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
+                </>
               )}
 
               <div className="h-px bg-ink/10 my-2" />
@@ -222,13 +230,12 @@ export default function GroupDashboard() {
               >
                 Current cycle
               </Link>
-              <a
-                href="#where-to-pay"
-                onClick={() => setSidebarOpen(false)}
+              <Link
+                to={`/groups/${groupId}/pay`}
                 className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
               >
                 Where to pay
-              </a>
+              </Link>
               <Link
                 to={`/groups/${groupId}/announcements`}
                 className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"

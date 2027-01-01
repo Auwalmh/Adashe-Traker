@@ -9,6 +9,7 @@ import GroupMembers from './pages/GroupMembers'
 import GroupHistory from './pages/GroupHistory'
 import GroupInfo from './pages/GroupInfo'
 import GroupCycle from './pages/GroupCycle'
+import GroupWhereToPay from './pages/GroupWhereToPay'
 import GroupAnnouncements from './pages/GroupAnnouncements'
 import GroupFeedback from './pages/GroupFeedback'
 import Profile from './pages/Profile'
@@ -94,6 +95,14 @@ export default function App() {
         element={
           <RequireAuth>
             <GroupCycle />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/pay"
+        element={
+          <RequireAuth>
+            <GroupWhereToPay />
           </RequireAuth>
         }
       />

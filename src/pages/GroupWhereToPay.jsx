@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import Icon from '../components/Icon'
 import { fetchGroupDetail, updateGroupBankDetails } from '../lib/groups'
 
 export default function GroupWhereToPay() {
@@ -63,7 +64,12 @@ export default function GroupWhereToPay() {
           ← Back to group
         </Link>
         <div className="flex items-center justify-between mt-2 mb-4">
-          <h1 className="font-display text-xl text-ink">Where to pay</h1>
+          <div className="flex items-center gap-2.5">
+            <span className="icon-badge sm">
+              <Icon name="card" className="w-4 h-4" />
+            </span>
+            <h1 className="font-display text-xl text-ink">Where to pay</h1>
+          </div>
           {isAdmin && !editing && (
             <button onClick={() => setEditing(true)} className="text-xs text-forest underline">
               Edit
@@ -74,7 +80,7 @@ export default function GroupWhereToPay() {
         {error && <p className="text-sm text-rose mb-3">{error}</p>}
 
         {!editing && (
-          <div className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-sm">
+          <div className="card-soft px-4 py-3 text-sm">
             {group.bank_name || group.bank_account_number ? (
               <>
                 <p className="text-ink">{group.bank_name}</p>
@@ -92,7 +98,7 @@ export default function GroupWhereToPay() {
         )}
 
         {editing && (
-          <form onSubmit={handleSave} className="bg-paper border border-ink/10 rounded-xl p-4 space-y-3">
+          <form onSubmit={handleSave} className="card-soft p-4 space-y-3">
             <div>
               <label className="block text-xs font-medium text-ink mb-1">Bank name</label>
               <input

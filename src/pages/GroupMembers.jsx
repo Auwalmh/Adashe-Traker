@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import Avatar from '../components/Avatar'
+import Icon from '../components/Icon'
 import PhoneInput from '../components/PhoneInput'
 import {
   fetchGroupDetail,
@@ -101,7 +102,12 @@ export default function GroupMembers() {
         <Link to={`/groups/${groupId}`} className="text-xs text-ink-soft underline">
           ← Back to group
         </Link>
-        <h1 className="font-display text-xl text-ink mt-2 mb-4">Members ({members.length})</h1>
+        <div className="flex items-center gap-2.5 mt-2 mb-4">
+          <span className="icon-badge sm">
+            <Icon name="users" className="w-4 h-4" />
+          </span>
+          <h1 className="font-display text-xl text-ink">Members ({members.length})</h1>
+        </div>
 
         {current && (
           <div className="mb-5">
@@ -129,7 +135,7 @@ export default function GroupMembers() {
             return (
               <li
                 key={m.id}
-                className="flex items-center justify-between gap-2 bg-paper border border-ink/10 rounded-lg px-3 py-2.5 text-sm"
+                className="flex items-center justify-between gap-2 card-soft px-3 py-2.5 text-sm"
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <Avatar name={m.profiles?.full_name} url={m.profiles?.avatar_url} />
@@ -158,7 +164,7 @@ export default function GroupMembers() {
         </ul>
 
         {isAdmin && (
-          <form onSubmit={handleAddMember} className="bg-paper border border-ink/10 rounded-lg p-3 space-y-2">
+          <form onSubmit={handleAddMember} className="card-soft p-3 space-y-2">
             <p className="text-xs font-medium text-ink">Add someone by phone number</p>
             <PhoneInput onChange={setAddPhone} />
             <button

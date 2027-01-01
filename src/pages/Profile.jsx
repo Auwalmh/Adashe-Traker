@@ -45,7 +45,7 @@ export default function Profile() {
           Your name and photo are visible to people in your groups.
         </p>
 
-        <form onSubmit={handleSave} className="space-y-5 bg-paper border border-ink/10 rounded-2xl p-5">
+        <form onSubmit={handleSave} className="space-y-5 card-soft p-5">
           <div className="flex flex-col items-center gap-3">
             <div className="h-20 w-20 rounded-full bg-forest-soft overflow-hidden flex items-center justify-center text-forest font-semibold text-2xl">
               {preview ? (

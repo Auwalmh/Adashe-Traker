@@ -88,7 +88,7 @@ export default function Login() {
       </div>
 
       <div className="flex-1 px-5 -mt-5">
-        <div className="w-full max-w-sm mx-auto bg-paper border border-ink/10 rounded-2xl p-6">
+        <div className="w-full max-w-sm mx-auto card-soft p-6">
           <p className="text-sm text-ink-soft mb-5">
             {step === 'phone'
               ? 'Enter your phone number to sign in or create an account.'

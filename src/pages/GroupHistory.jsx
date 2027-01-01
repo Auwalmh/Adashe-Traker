@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import Icon from '../components/Icon'
 import { fetchCycles } from '../lib/groups'
 
 export default function GroupHistory() {
@@ -22,7 +23,12 @@ export default function GroupHistory() {
         <Link to={`/groups/${groupId}`} className="text-xs text-ink-soft underline">
           ← Back to group
         </Link>
-        <h1 className="font-display text-xl text-ink mt-2 mb-4">History</h1>
+        <div className="flex items-center gap-2.5 mt-2 mb-4">
+          <span className="icon-badge sm">
+            <Icon name="history" className="w-4 h-4" />
+          </span>
+          <h1 className="font-display text-xl text-ink">History</h1>
+        </div>
 
         {loading && <p className="text-sm text-ink-soft">Loading…</p>}
         {error && <p className="text-sm text-rose">{error}</p>}
@@ -32,7 +38,7 @@ export default function GroupHistory() {
           {history.map((c) => (
             <li
               key={c.id}
-              className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg px-3 py-2 text-sm"
+              className="flex items-center justify-between card-soft px-3 py-2 text-sm"
             >
               <span>
                 Cycle #{c.cycle_number} — {c.group_members?.profiles?.full_name ?? '—'}

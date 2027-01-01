@@ -117,7 +117,7 @@ export default function GroupInfo() {
         {editing && (
           <form
             onSubmit={handleSave}
-            className="space-y-3 bg-paper border border-ink/10 rounded-2xl p-4 mb-6"
+            className="space-y-3 card-soft p-4 mb-6"
           >
             <div>
               <label className="block text-xs font-medium text-ink mb-1">Group name</label>
@@ -163,11 +163,11 @@ export default function GroupInfo() {
         )}
 
         <div className="grid grid-cols-2 gap-3 mb-6">
-          <div className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-center">
+          <div className="card-soft px-4 py-3 text-center">
             <p className="text-lg font-display text-ink tabular-amount">{members.length}</p>
             <p className="text-[11px] text-ink-soft">Members</p>
           </div>
-          <div className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-center">
+          <div className="card-soft px-4 py-3 text-center">
             <p className="text-lg font-display text-ink tabular-amount">
               {group.currency} {lifetimeTotal.toLocaleString()}
             </p>
@@ -175,7 +175,7 @@ export default function GroupInfo() {
           </div>
         </div>
 
-        <div className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-sm text-ink-soft mb-6">
+        <div className="card-soft px-4 py-3 text-sm text-ink-soft mb-6">
           <p>Created {new Date(group.created_at).toLocaleDateString()}</p>
           <p className="mt-0.5">
             {group.currency} {Number(group.contribution_amount).toLocaleString()} per member,{' '}

@@ -50,7 +50,7 @@ export default function CreateGroup() {
           You'll be the admin and first member. Add others once it's created, via the invite code.
         </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4 bg-paper border border-ink/10 rounded-2xl p-5">
+        <form onSubmit={handleSubmit} className="space-y-4 card-soft p-5">
           <div>
             <label className="block text-sm font-medium text-ink mb-1">Group name</label>
             <input

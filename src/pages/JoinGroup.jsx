@@ -99,7 +99,7 @@ export default function JoinGroup() {
           Ask the group admin for the invite code, scan their QR code, or open their invite link.
         </p>
 
-        <div className="bg-paper border border-ink/10 rounded-2xl p-5 space-y-4">
+        <div className="card-soft p-5 space-y-4">
           {!scanning && (
             <button
               type="button"

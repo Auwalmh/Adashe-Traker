@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabaseClient'
 import Avatar from '../components/Avatar'
+import Icon from '../components/Icon'
+import ProgressRing from '../components/ProgressRing'
 import {
   fetchGroupDetail,
   fetchCurrentCycleWithPayments,
@@ -191,7 +193,12 @@ export default function GroupCycle() {
         <Link to={`/groups/${groupId}`} className="text-xs text-ink-soft underline">
           ← Back to group
         </Link>
-        <h1 className="font-display text-xl text-ink mt-2 mb-4">Current cycle</h1>
+        <div className="flex items-center gap-2.5 mt-2 mb-4">
+          <span className="icon-badge sm">
+            <Icon name="cycle" className="w-4 h-4" />
+          </span>
+          <h1 className="font-display text-xl text-ink">Current cycle</h1>
+        </div>
 
         {!isOnline && (
           <p className="text-xs text-amber-900 bg-amber-100 rounded-lg px-3 py-1.5 mb-3">
@@ -218,37 +225,28 @@ export default function GroupCycle() {
         )}
 
         {current && (
-          <div className="bg-paper border border-ink/10 rounded-2xl p-4 space-y-3">
+          <div className="card-soft p-4 space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-ink-soft">Cycle #{current.cycle.cycle_number}</span>
               <span className="text-ink-soft">Due {current.cycle.due_date}</span>
             </div>
-            <div className="flex items-center gap-2 text-sm font-medium text-ink">
-              <Avatar
-                name={current.cycle.group_members?.profiles?.full_name}
-                url={current.cycle.group_members?.profiles?.avatar_url}
-              />
-              <span>
-                Collecting: {current.cycle.group_members?.profiles?.full_name ?? '—'}
-                {isCollector && <span className="text-forest"> (you)</span>}
-              </span>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs text-ink-soft mb-1">
-                <span>
+            <div className="flex items-center gap-4">
+              <ProgressRing percent={expectedTotal > 0 ? (confirmedTotal / expectedTotal) * 100 : 0} size={72} stroke={7} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 text-sm font-medium text-ink mb-1">
+                  <Avatar
+                    name={current.cycle.group_members?.profiles?.full_name}
+                    url={current.cycle.group_members?.profiles?.avatar_url}
+                  />
+                  <span className="truncate">
+                    Collecting: {current.cycle.group_members?.profiles?.full_name ?? 'Not assigned'}
+                    {isCollector && <span className="text-forest"> (you)</span>}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-soft tabular-amount">
                   {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
                   {expectedTotal.toLocaleString()} collected
-                </span>
-                <span>{expectedTotal > 0 ? Math.round((confirmedTotal / expectedTotal) * 100) : 0}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-paper-dim overflow-hidden">
-                <div
-                  className="h-full bg-forest rounded-full transition-all"
-                  style={{
-                    width: `${expectedTotal > 0 ? Math.min(100, (confirmedTotal / expectedTotal) * 100) : 0}%`,
-                  }}
-                />
+                </p>
               </div>
             </div>
 

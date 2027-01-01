@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import Icon from '../components/Icon'
 import {
   fetchGroupDetail,
   fetchAnnouncements,
@@ -91,7 +92,12 @@ export default function GroupAnnouncements() {
         <Link to={`/groups/${groupId}`} className="text-xs text-ink-soft underline">
           ← Back to group
         </Link>
-        <h1 className="font-display text-xl text-ink mt-2 mb-4">Announcements</h1>
+        <div className="flex items-center gap-2.5 mt-2 mb-4">
+          <span className="icon-badge sm">
+            <Icon name="megaphone" className="w-4 h-4" />
+          </span>
+          <h1 className="font-display text-xl text-ink">Announcements</h1>
+        </div>
 
         {error && <p className="text-sm text-rose mb-3">{error}</p>}
 

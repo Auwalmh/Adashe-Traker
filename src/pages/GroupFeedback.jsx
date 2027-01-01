@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import Icon from '../components/Icon'
 import { fetchGroupDetail, fetchFeedback, submitFeedback } from '../lib/groups'
 
 export default function GroupFeedback() {
@@ -59,7 +60,12 @@ export default function GroupFeedback() {
         <Link to={`/groups/${groupId}`} className="text-xs text-ink-soft underline">
           ← Back to group
         </Link>
-        <h1 className="font-display text-xl text-ink mt-2 mb-1">Feedback</h1>
+        <div className="flex items-center gap-2.5 mt-2 mb-1">
+          <span className="icon-badge sm">
+            <Icon name="chat" className="w-4 h-4" />
+          </span>
+          <h1 className="font-display text-xl text-ink">Feedback</h1>
+        </div>
         <p className="text-sm text-ink-soft mb-4">
           {isAdmin
             ? "Send a note, or read what members have sent you."
@@ -94,7 +100,7 @@ export default function GroupFeedback() {
             {feedback.length === 0 && <p className="text-sm text-ink-soft">Nothing submitted yet.</p>}
             <ul className="space-y-2">
               {feedback.map((f) => (
-                <li key={f.id} className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-sm text-ink">
+                <li key={f.id} className="card-soft px-4 py-3 text-sm text-ink">
                   <p className="whitespace-pre-wrap">{f.message}</p>
                   <p className="text-[11px] text-ink-soft mt-1.5">
                     {f.profiles?.full_name ?? 'Member'} · {new Date(f.created_at).toLocaleDateString()}

@@ -4,6 +4,8 @@ import QRCode from 'qrcode'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabaseClient'
 import Avatar from '../components/Avatar'
+import Icon from '../components/Icon'
+import ProgressRing from '../components/ProgressRing'
 import {
   fetchGroupDetail,
   fetchCurrentCycleWithPayments,
@@ -64,7 +66,9 @@ export default function GroupDashboard() {
     const curr = await fetchCurrentCycleWithPayments(groupId)
     setCurrent(curr)
     const notices = await fetchAnnouncements(groupId)
-    setAnnouncements(notices.slice(0, 5))
+    // Only the newest announcement surfaces on the dashboard itself —
+    // everything else lives behind "See all".
+    setAnnouncements(notices.slice(0, 1))
   }, [groupId, editingBank])
 
   useEffect(() => {
@@ -163,31 +167,36 @@ export default function GroupDashboard() {
         <div className="fixed inset-0 z-40 flex">
           <div className="absolute inset-0 bg-ink/40" onClick={() => setSidebarOpen(false)} />
           <nav className="relative z-10 w-72 max-w-[80%] h-full bg-paper border-r border-ink/10 p-5 overflow-y-auto">
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="font-display text-lg text-ink truncate pr-2">{group.name}</h2>
+            <div className="flex items-center gap-3 mb-5">
+              <Avatar name={group.name} url={group.photo_url} />
+              <h2 className="font-display text-lg text-ink truncate flex-1">{group.name}</h2>
               <button
                 onClick={() => setSidebarOpen(false)}
                 aria-label="Close menu"
-                className="text-ink-soft text-lg shrink-0"
+                className="text-ink-soft shrink-0"
               >
-                ✕
+                <Icon name="close" className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-1">
               <Link
                 to="/"
                 onClick={() => setSidebarOpen(false)}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink-soft hover:bg-paper-dim"
+                className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-ink-soft hover:bg-paper-dim"
               >
-                ← All groups
+                <Icon name="chevronRight" className="w-4 h-4 rotate-180" />
+                All groups
               </Link>
 
               {isAdmin && (
                 <>
                   <button
                     onClick={() => setShowInvite((s) => !s)}
-                    className="w-full text-left rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+                    className="w-full flex items-center gap-3 text-left rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
                   >
+                    <span className="icon-badge sm">
+                      <Icon name="link" className="w-4 h-4" />
+                    </span>
                     {showInvite ? 'Hide invite' : 'Invite people'}
                   </button>
                   {showInvite && (
@@ -224,55 +233,36 @@ export default function GroupDashboard() {
 
               <div className="h-px bg-ink/10 my-2" />
 
-              <Link
-                to={`/groups/${groupId}/cycle`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                Current cycle
-              </Link>
-              <Link
-                to={`/groups/${groupId}/pay`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                Where to pay
-              </Link>
-              <Link
-                to={`/groups/${groupId}/announcements`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                Announcements
-              </Link>
-              <Link
-                to={`/groups/${groupId}/members`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                Members
-              </Link>
-              <Link
-                to={`/groups/${groupId}/history`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                History
-              </Link>
-              <Link
-                to={`/groups/${groupId}/feedback`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                Feedback
-              </Link>
-              <Link
-                to={`/groups/${groupId}/info`}
-                className="block rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
-              >
-                Group info
-              </Link>
+              {[
+                { to: `/groups/${groupId}/cycle`, icon: 'cycle', label: 'Current cycle' },
+                { to: `/groups/${groupId}/pay`, icon: 'card', label: 'Where to pay' },
+                { to: `/groups/${groupId}/announcements`, icon: 'megaphone', label: 'Announcements' },
+                { to: `/groups/${groupId}/members`, icon: 'users', label: 'Members' },
+                { to: `/groups/${groupId}/history`, icon: 'history', label: 'History' },
+                { to: `/groups/${groupId}/feedback`, icon: 'chat', label: 'Feedback' },
+                { to: `/groups/${groupId}/info`, icon: 'info', label: 'Group info' },
+              ].map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-ink hover:bg-paper-dim"
+                >
+                  <span className="icon-badge sm">
+                    <Icon name={item.icon} className="w-4 h-4" />
+                  </span>
+                  {item.label}
+                </Link>
+              ))}
               <button
                 onClick={() => {
                   setSidebarOpen(false)
                   handleExitGroup()
                 }}
-                className="w-full text-left rounded-lg px-3 py-2.5 text-sm text-rose hover:bg-rose/5 mt-2"
+                className="w-full flex items-center gap-3 text-left rounded-lg px-3 py-2.5 text-sm text-rose hover:bg-rose/5 mt-2"
               >
+                <span className="icon-badge sm bg-rose/10 text-rose">
+                  <Icon name="exit" className="w-4 h-4" />
+                </span>
                 Exit group
               </button>
             </div>
@@ -280,18 +270,24 @@ export default function GroupDashboard() {
         </div>
       )}
 
-      <header className="bg-forest-dark text-white px-5 py-4">
-        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
+      <header className="relative bg-forest-dark text-white px-5 py-5 overflow-hidden">
+        <div className="header-swirl">
+          <svg width="220" height="220" viewBox="0 0 220 220" fill="none">
+            <circle cx="140" cy="60" r="95" stroke="white" strokeOpacity="0.12" strokeWidth="26" />
+            <circle cx="140" cy="60" r="60" stroke="white" strokeOpacity="0.1" strokeWidth="16" />
+          </svg>
+        </div>
+        <div className="relative grid grid-cols-[auto_1fr_auto] items-center gap-2">
           <button
             onClick={() => setSidebarOpen(true)}
             aria-label="Open menu"
-            className="text-base text-paper/80 shrink-0"
+            className="text-paper/90 shrink-0"
           >
-            ☰
+            <Icon name="menu" className="w-6 h-6" />
           </button>
           <div className="text-center min-w-0">
-            <h1 className="font-display text-lg truncate">{group.name}</h1>
-            <p className="text-xs text-paper/80 tabular-amount">
+            <h1 className="font-display text-2xl truncate">{group.name}</h1>
+            <p className="text-xs text-paper/80 tabular-amount mt-0.5">
               {group.currency} {Number(group.contribution_amount).toLocaleString()}{' '}
               <span className="text-paper/60">per member, {group.frequency}</span>
             </p>
@@ -316,37 +312,41 @@ export default function GroupDashboard() {
         <div className="bg-rose/10 text-rose text-xs text-center py-1.5 px-4">{error}</div>
       )}
 
-      <main className="px-5 py-6 max-w-lg mx-auto space-y-8">
+      <main className="px-5 py-6 max-w-lg mx-auto space-y-5">
         <section id="where-to-pay">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-display text-ink">Where to pay</h2>
-            {isAdmin && !editingBank && (
-              <button onClick={() => setEditingBank(true)} className="text-xs text-forest underline">
-                Edit
-              </button>
-            )}
-          </div>
-
           {!editingBank && (
-            <div className="bg-paper border border-ink/10 rounded-xl px-4 py-3 text-sm">
-              {group.bank_name || group.bank_account_number ? (
-                <>
-                  <p className="text-ink">{group.bank_name}</p>
-                  <p className="text-ink-soft">{group.bank_account_name}</p>
-                  <p className="text-ink tabular-amount font-medium mt-1">{group.bank_account_number}</p>
-                </>
-              ) : (
-                <p className="text-ink-soft">
-                  {isAdmin
-                    ? 'Add your bank details so members know where to send payments.'
-                    : "The admin hasn't added payment details yet."}
-                </p>
-              )}
+            <div className="card-soft px-4 py-4">
+              <div className="flex items-start gap-3">
+                <span className="icon-badge">
+                  <Icon name="card" className="w-5 h-5" />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <h2 className="text-base font-display text-ink mb-1">Where to pay</h2>
+                  {group.bank_name || group.bank_account_number ? (
+                    <>
+                      <p className="text-ink font-medium">{group.bank_name}</p>
+                      <p className="text-ink-soft text-sm">{group.bank_account_name}</p>
+                      <p className="text-ink tabular-amount font-semibold mt-1">{group.bank_account_number}</p>
+                    </>
+                  ) : (
+                    <p className="text-ink-soft text-sm">
+                      {isAdmin
+                        ? 'Add your bank details so members know where to send payments.'
+                        : "The admin hasn't added payment details yet."}
+                    </p>
+                  )}
+                </div>
+                {isAdmin && (
+                  <button onClick={() => setEditingBank(true)} className="text-xs text-forest underline shrink-0">
+                    Edit
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
           {editingBank && (
-            <form onSubmit={handleSaveBank} className="bg-paper border border-ink/10 rounded-xl p-4 space-y-3">
+            <form onSubmit={handleSaveBank} className="card-soft p-4 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-ink mb-1">Bank name</label>
                 <input
@@ -391,11 +391,16 @@ export default function GroupDashboard() {
           )}
         </section>
 
-        <section id="current-cycle">
+        <section id="current-cycle" className="card-soft p-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-display text-ink">Current cycle</h2>
-            <Link to={`/groups/${groupId}/cycle`} className="text-xs text-forest underline">
-              Details
+            <div className="flex items-center gap-2.5">
+              <span className="icon-badge sm">
+                <Icon name="cycle" className="w-4 h-4" />
+              </span>
+              <h2 className="text-base font-display text-ink">Current cycle</h2>
+            </div>
+            <Link to={`/groups/${groupId}/cycle`} className="text-xs text-forest underline flex items-center gap-0.5">
+              Details <Icon name="chevronRight" className="w-3.5 h-3.5" />
             </Link>
           </div>
 
@@ -412,57 +417,55 @@ export default function GroupDashboard() {
           )}
 
           {current && (
-            <div className="bg-paper border border-ink/10 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-ink">
-                <Avatar
-                  name={current.cycle.group_members?.profiles?.full_name}
-                  url={current.cycle.group_members?.profiles?.avatar_url}
-                />
-                <span>
-                  Collecting: {current.cycle.group_members?.profiles?.full_name ?? '—'}
-                  {isCollector && <span className="text-forest"> (you)</span>}
-                </span>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-xs text-ink-soft mb-1">
-                  <span>
-                    {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
-                    {expectedTotal.toLocaleString()} collected
-                  </span>
-                  <span>{expectedTotal > 0 ? Math.round((confirmedTotal / expectedTotal) * 100) : 0}%</span>
-                </div>
-                <div className="h-2 rounded-full bg-paper-dim overflow-hidden">
-                  <div
-                    className="h-full bg-forest rounded-full transition-all"
-                    style={{
-                      width: `${expectedTotal > 0 ? Math.min(100, (confirmedTotal / expectedTotal) * 100) : 0}%`,
-                    }}
+            <div className="flex items-center gap-4">
+              <ProgressRing
+                percent={expectedTotal > 0 ? (confirmedTotal / expectedTotal) * 100 : 0}
+              />
+              <div className="h-14 w-px bg-ink/10" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 text-sm font-medium text-ink mb-1.5">
+                  <Avatar
+                    name={current.cycle.group_members?.profiles?.full_name}
+                    url={current.cycle.group_members?.profiles?.avatar_url}
                   />
+                  <span className="truncate">
+                    Collecting: {current.cycle.group_members?.profiles?.full_name ?? 'Not assigned'}
+                    {isCollector && <span className="text-forest"> (you)</span>}
+                  </span>
                 </div>
+                <p className="text-xs text-ink-soft tabular-amount">
+                  {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
+                  {expectedTotal.toLocaleString()} collected
+                </p>
               </div>
             </div>
           )}
         </section>
 
-        <section id="announcements">
+        <section id="announcements" className="card-soft p-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-display text-ink">Announcements</h2>
-            <Link to={`/groups/${groupId}/announcements`} className="text-xs text-forest underline">
-              {isAdmin ? 'Post / manage' : 'See all'}
+            <div className="flex items-center gap-2.5">
+              <span className="icon-badge sm">
+                <Icon name="megaphone" className="w-4 h-4" />
+              </span>
+              <h2 className="text-base font-display text-ink">Announcements</h2>
+            </div>
+            <Link
+              to={`/groups/${groupId}/announcements`}
+              className="text-xs text-forest underline flex items-center gap-0.5"
+            >
+              See all <Icon name="chevronRight" className="w-3.5 h-3.5" />
             </Link>
           </div>
           {announcements.length === 0 && <p className="text-sm text-ink-soft">No announcements yet.</p>}
-          <ul className="space-y-2">
-            {announcements.map((a) => (
-              <li key={a.id} className="bg-gold-soft border border-gold/40 rounded-xl px-4 py-3 text-sm text-ink">
-                <p className="whitespace-pre-wrap">{a.message}</p>
-                <p className="text-[11px] text-ink-soft mt-1.5">
-                  {a.profiles?.full_name ?? 'Admin'} · {new Date(a.created_at).toLocaleDateString()}
-                </p>
-              </li>
-            ))}
-          </ul>
+          {announcements.map((a) => (
+            <div key={a.id} className="bg-gold-soft border border-gold/40 rounded-xl px-4 py-3 text-sm text-ink">
+              <p className="whitespace-pre-wrap">{a.message}</p>
+              <p className="text-[11px] text-ink-soft mt-1.5">
+                {a.profiles?.full_name ?? 'Admin'} · {new Date(a.created_at).toLocaleDateString()}
+              </p>
+            </div>
+          ))}
         </section>
       </main>
     </div>

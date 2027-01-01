@@ -474,6 +474,11 @@ create policy "announcements_delete_admin"
   on public.announcements for delete
   using (public.is_group_admin(group_id, auth.uid()));
 
+create policy "announcements_update_admin"
+  on public.announcements for update
+  using (public.is_group_admin(group_id, auth.uid()))
+  with check (public.is_group_admin(group_id, auth.uid()));
+
 alter publication supabase_realtime add table public.announcements;
 
 -- ============================================================
@@ -595,6 +600,35 @@ $$;
 grant execute on function public.leave_group(uuid) to authenticated;
 
 -- ============================================================
+-- 12. FEEDBACK
+-- Any member can send a short note to the group's admins. Members
+-- can only see their own submissions; only admins can read everyone's.
+-- ============================================================
+create table if not exists public.feedback (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups (id) on delete cascade,
+  user_id uuid not null references public.profiles (id),
+  message text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.feedback enable row level security;
+
+create policy "feedback_insert_own"
+  on public.feedback for insert
+  with check (
+    user_id = auth.uid()
+    and public.is_group_member(group_id, auth.uid())
+  );
+
+create policy "feedback_select_own_or_admin"
+  on public.feedback for select
+  using (
+    user_id = auth.uid()
+    or public.is_group_admin(group_id, auth.uid())
+  );
+
+-- ============================================================
 -- Grants: RLS policies only matter once the role is allowed to
 -- touch the table at all. Running this file through the SQL
 -- Editor does NOT auto-grant privileges the way the Table
@@ -607,5 +641,6 @@ grant select, insert, update, delete on
   public.group_members,
   public.cycles,
   public.payments,
-  public.announcements
+  public.announcements,
+  public.feedback
 to authenticated;

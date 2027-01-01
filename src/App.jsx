@@ -8,6 +8,9 @@ import GroupDashboard from './pages/GroupDashboard'
 import GroupMembers from './pages/GroupMembers'
 import GroupHistory from './pages/GroupHistory'
 import GroupInfo from './pages/GroupInfo'
+import GroupCycle from './pages/GroupCycle'
+import GroupAnnouncements from './pages/GroupAnnouncements'
+import GroupFeedback from './pages/GroupFeedback'
 import Profile from './pages/Profile'
 
 function RequireAuth({ children }) {
@@ -83,6 +86,30 @@ export default function App() {
         element={
           <RequireAuth>
             <GroupInfo />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/cycle"
+        element={
+          <RequireAuth>
+            <GroupCycle />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/announcements"
+        element={
+          <RequireAuth>
+            <GroupAnnouncements />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups/:groupId/feedback"
+        element={
+          <RequireAuth>
+            <GroupFeedback />
           </RequireAuth>
         }
       />

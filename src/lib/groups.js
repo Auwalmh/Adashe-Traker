@@ -143,6 +143,31 @@ export async function deleteAnnouncement(id) {
   if (error) throw error
 }
 
+export async function updateAnnouncement({ id, message }) {
+  const { error } = await supabase.from('announcements').update({ message }).eq('id', id)
+  if (error) throw error
+}
+
+// ---------- Feedback ----------
+// Any member can send feedback; only the group's admins can read it.
+
+export async function submitFeedback({ groupId, userId, message }) {
+  const { error } = await supabase
+    .from('feedback')
+    .insert({ group_id: groupId, user_id: userId, message })
+  if (error) throw error
+}
+
+export async function fetchFeedback(groupId) {
+  const { data, error } = await supabase
+    .from('feedback')
+    .select('*, profiles(full_name)')
+    .eq('group_id', groupId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return data
+}
+
 // ---------- Groups ----------
 
 export async function createGroup({ name, contributionAmount, currency, frequency, userId }) {

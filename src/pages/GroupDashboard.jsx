@@ -13,7 +13,6 @@ import {
   updateGroupBankDetails,
   fetchAnnouncements,
   leaveGroup,
-  selfReportPaid,
 } from '../lib/groups'
 import { getQueueLength, subscribeToOnline, flushQueue } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
@@ -32,6 +31,7 @@ export default function GroupDashboard() {
   const [error, setError] = useState('')
   const [qrDataUrl, setQrDataUrl] = useState(null)
   const [showInvite, setShowInvite] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
   const [announcements, setAnnouncements] = useState([])
   const [editingBank, setEditingBank] = useState(false)
   const [bankForm, setBankForm] = useState({ bankName: '', bankAccountName: '', bankAccountNumber: '' })
@@ -53,28 +53,11 @@ export default function GroupDashboard() {
   }, [current, group, isRotating])
   const expectedTotal = (group?.contribution_amount ?? 0) * members.length
 
+  // "I paid" on the dashboard itself deliberately doesn't self-report
+  // on the spot — it sends the member to Details, where they get the
+  // real choice (attach a photo of the receipt, or mark paid without
+  // one), instead of silently recording a payment with no evidence.
   const myPayment = current?.payments?.find((p) => p.group_members?.id === myMember?.id)
-  const [markingPaid, setMarkingPaid] = useState(false)
-
-  async function handleIPaid() {
-    if (!myPayment) return
-    setMarkingPaid(true)
-    try {
-      await selfReportPaid({
-        paymentId: myPayment.id,
-        paid: true,
-        file: null,
-        groupId,
-        cycleId: current.cycle.id,
-        userId: user.id,
-      })
-      loadAll()
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setMarkingPaid(false)
-    }
-  }
 
   const loadAll = useCallback(async () => {
     const detail = await fetchGroupDetail(groupId)
@@ -177,9 +160,34 @@ export default function GroupDashboard() {
 
   async function handleCopyLink() {
     try {
+      if (!navigator.clipboard) throw new Error('no clipboard API')
       await navigator.clipboard.writeText(joinLink)
+      setLinkCopied(true)
+      setTimeout(() => setLinkCopied(false), 2000)
     } catch {
-      // clipboard API may be unavailable; the link is still visible to copy manually
+      // Clipboard API can be missing or blocked (older in-app
+      // browsers, non-HTTPS, no user-activation). Fall back to the
+      // old select-and-execCommand trick so "Copy" still does
+      // something instead of silently failing.
+      try {
+        const textarea = document.createElement('textarea')
+        textarea.value = joinLink
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.focus()
+        textarea.select()
+        const ok = document.execCommand('copy')
+        document.body.removeChild(textarea)
+        if (ok) {
+          setLinkCopied(true)
+          setTimeout(() => setLinkCopied(false), 2000)
+        } else {
+          setError("Couldn't copy automatically — long-press the link above to copy it.")
+        }
+      } catch {
+        setError("Couldn't copy automatically — long-press the link above to copy it.")
+      }
     }
   }
 
@@ -239,7 +247,7 @@ export default function GroupDashboard() {
                             onClick={handleCopyLink}
                             className="shrink-0 text-[11px] rounded-md bg-forest text-white px-2 py-1 font-medium"
                           >
-                            Copy
+                            {linkCopied ? 'Copied!' : 'Copy'}
                           </button>
                         </div>
                       </div>
@@ -476,13 +484,12 @@ export default function GroupDashboard() {
                   {expectedTotal.toLocaleString()} collected
                 </p>
                 {!isRotating && myPayment && !myPayment.self_reported_paid && (
-                  <button
-                    onClick={handleIPaid}
-                    disabled={markingPaid}
-                    className="mt-2 text-xs rounded-md bg-forest text-white px-2.5 py-1 disabled:opacity-60"
+                  <Link
+                    to={`/groups/${groupId}/cycle`}
+                    className="mt-2 inline-block text-xs rounded-md bg-forest text-white px-2.5 py-1"
                   >
-                    {markingPaid ? 'Saving…' : 'I paid'}
-                  </button>
+                    I paid
+                  </Link>
                 )}
               </div>
             </div>

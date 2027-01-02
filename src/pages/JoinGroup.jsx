@@ -28,6 +28,20 @@ export default function JoinGroup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // The <video> element only exists in the DOM once `scanning` is
+  // true, so it can't be attached to inside startScan() itself (the
+  // ref is still null at that point — React hasn't rendered it yet).
+  // Wiring the stream up here, once React has mounted the element,
+  // is what actually makes the camera feed show up instead of a
+  // blank box.
+  useEffect(() => {
+    if (!scanning || !streamRef.current || !videoRef.current) return
+    videoRef.current.srcObject = streamRef.current
+    videoRef.current.play().catch(() => {})
+    tick()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanning])
+
   async function startScan() {
     setError('')
     try {
@@ -35,12 +49,7 @@ export default function JoinGroup() {
         video: { facingMode: 'environment' },
       })
       streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play()
-      }
       setScanning(true)
-      tick()
     } catch {
       setError('Could not access the camera. You can still type the code instead.')
     }

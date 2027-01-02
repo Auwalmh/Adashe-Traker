@@ -1,11 +1,28 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import Icon from '../components/Icon'
 import { createGroup } from '../lib/groups'
+
+const GROUP_TYPES = [
+  {
+    value: 'rotating',
+    icon: 'cycle',
+    title: 'Rotating (esusu / adashe / ajo)',
+    blurb: 'Members take turns collecting the full pot each round, in an order the group agrees on.',
+  },
+  {
+    value: 'pooled',
+    icon: 'users',
+    title: 'Pooled fund',
+    blurb: 'Everyone just contributes toward a shared goal — no turns, no collector, just a running total.',
+  },
+]
 
 export default function CreateGroup() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const [groupType, setGroupType] = useState(null)
   const [form, setForm] = useState({
     name: '',
     contributionAmount: '',
@@ -30,6 +47,7 @@ export default function CreateGroup() {
         currency: form.currency,
         frequency: form.frequency,
         userId: user.id,
+        groupType,
       })
       navigate(`/groups/${group.id}`)
     } catch (err) {
@@ -39,12 +57,46 @@ export default function CreateGroup() {
     }
   }
 
+  if (!groupType) {
+    return (
+      <div className="min-h-dvh bg-paper px-5 py-6">
+        <div className="max-w-lg mx-auto">
+          <Link to="/" className="text-xs text-ink-soft underline">
+            ← Cancel
+          </Link>
+          <h1 className="text-xl font-display text-ink mt-2 mb-1">What kind of group is this?</h1>
+          <p className="text-sm text-ink-soft mb-6">
+            This decides how the group works, so pick the one that matches what you're doing.
+          </p>
+
+          <div className="space-y-3">
+            {GROUP_TYPES.map((t) => (
+              <button
+                key={t.value}
+                onClick={() => setGroupType(t.value)}
+                className="w-full text-left card-soft p-4 flex items-start gap-3 active:scale-[0.99] transition-transform"
+              >
+                <span className="icon-badge">
+                  <Icon name={t.icon} className="w-5 h-5" />
+                </span>
+                <span>
+                  <span className="block font-display text-base text-ink">{t.title}</span>
+                  <span className="block text-sm text-ink-soft mt-0.5">{t.blurb}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-dvh bg-paper px-5 py-6">
       <div className="max-w-lg mx-auto">
-        <Link to="/" className="text-xs text-ink-soft underline">
-          ← Cancel
-        </Link>
+        <button onClick={() => setGroupType(null)} className="text-xs text-ink-soft underline">
+          ← Choose a different type
+        </button>
         <h1 className="text-xl font-display text-ink mt-2 mb-1">Create a group</h1>
         <p className="text-sm text-ink-soft mb-6">
           You'll be the admin and first member. Add others once it's created, via the invite code.

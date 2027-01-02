@@ -43,6 +43,7 @@ export default function GroupDashboard() {
   )
   const isAdmin = !!myMember?.is_admin
   const isCollector = current?.cycle?.collector_member_id === myMember?.id
+  const isRotating = group?.group_type === 'rotating'
 
   const confirmedTotal = useMemo(() => {
     if (!current) return 0
@@ -397,7 +398,9 @@ export default function GroupDashboard() {
               <span className="icon-badge sm">
                 <Icon name="cycle" className="w-4 h-4" />
               </span>
-              <h2 className="text-base font-display text-ink">Current cycle</h2>
+              <h2 className="text-base font-display text-ink">
+                {isRotating ? 'Current cycle' : 'Fund progress'}
+              </h2>
             </div>
             <Link to={`/groups/${groupId}/cycle`} className="text-xs text-forest underline flex items-center gap-0.5">
               Details <Icon name="chevronRight" className="w-3.5 h-3.5" />
@@ -408,10 +411,12 @@ export default function GroupDashboard() {
             <p className="text-sm text-ink-soft">
               {isAdmin ? (
                 <Link to={`/groups/${groupId}/cycle`} className="text-forest underline">
-                  Start the first cycle
+                  {isRotating ? "Choose who's collecting" : 'Start the pool'}
                 </Link>
+              ) : isRotating ? (
+                "No open round yet. Waiting on the admin to choose who's collecting."
               ) : (
-                'No open cycle yet. Waiting on the admin to start one.'
+                'No open round yet. Waiting on the admin to start it.'
               )}
             </p>
           )}
@@ -423,16 +428,18 @@ export default function GroupDashboard() {
               />
               <div className="h-14 w-px bg-ink/10" />
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 text-sm font-medium text-ink mb-1.5">
-                  <Avatar
-                    name={current.cycle.group_members?.profiles?.full_name}
-                    url={current.cycle.group_members?.profiles?.avatar_url}
-                  />
-                  <span className="truncate">
-                    Collecting: {current.cycle.group_members?.profiles?.full_name ?? 'Not assigned'}
-                    {isCollector && <span className="text-forest"> (you)</span>}
-                  </span>
-                </div>
+                {isRotating && (
+                  <div className="flex items-center gap-2 text-sm font-medium text-ink mb-1.5">
+                    <Avatar
+                      name={current.cycle.group_members?.profiles?.full_name}
+                      url={current.cycle.group_members?.profiles?.avatar_url}
+                    />
+                    <span className="truncate">
+                      Collecting: {current.cycle.group_members?.profiles?.full_name ?? 'Not assigned'}
+                      {isCollector && <span className="text-forest"> (you)</span>}
+                    </span>
+                  </div>
+                )}
                 <p className="text-xs text-ink-soft tabular-amount">
                   {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
                   {expectedTotal.toLocaleString()} collected

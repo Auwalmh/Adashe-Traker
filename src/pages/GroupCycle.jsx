@@ -8,8 +8,9 @@ import ProgressRing from '../components/ProgressRing'
 import {
   fetchGroupDetail,
   fetchCurrentCycleWithPayments,
+  fetchCollectorHistory,
   startNextCycle,
-  finishCycleAndStartNext,
+  finishCycle,
   selfReportPaid,
   confirmReceived,
   rejectPayment,
@@ -20,6 +21,11 @@ import {
 import { flushQueue, getQueueLength, subscribeToOnline } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
 
+function nextDueDate(frequency) {
+  const days = frequency === 'weekly' ? 7 : 30
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
 export default function GroupCycle() {
   const { groupId } = useParams()
   const { user } = useAuth()
@@ -27,16 +33,22 @@ export default function GroupCycle() {
   const [group, setGroup] = useState(null)
   const [members, setMembers] = useState([])
   const [current, setCurrent] = useState(null)
+  const [collectorHistory, setCollectorHistory] = useState(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyPaymentId, setBusyPaymentId] = useState(null)
   const [queueLength, setQueueLength] = useState(getQueueLength())
   const [isOnline, setIsOnline] = useState(navigator.onLine)
+  const [pickingCollector, setPickingCollector] = useState(false)
+  const [selectedCollectorId, setSelectedCollectorId] = useState(null)
+  const [starting, setStarting] = useState(false)
+  const [finishing, setFinishing] = useState(false)
 
   const fileInputRefs = useRef({})
 
   const myMember = useMemo(() => members.find((m) => m.user_id === user?.id), [members, user])
   const isAdmin = !!myMember?.is_admin
+  const isRotating = group?.group_type === 'rotating'
   const isCollector = current?.cycle?.collector_member_id === myMember?.id
   // Both the rotating collector and any group admin can confirm/reject —
   // an admin who isn't this cycle's collector still needs a way to act
@@ -55,6 +67,9 @@ export default function GroupCycle() {
     setMembers(detail.members)
     const curr = await fetchCurrentCycleWithPayments(groupId)
     setCurrent(curr)
+    if (detail.group.group_type === 'rotating') {
+      setCollectorHistory(await fetchCollectorHistory(groupId))
+    }
   }, [groupId])
 
   useEffect(() => {
@@ -92,16 +107,35 @@ export default function GroupCycle() {
     }
   }, [loadAll])
 
-  async function handleStartCycle() {
+  async function handleStartPooled() {
+    setStarting(true)
+    try {
+      await startNextCycle({ groupId, members, dueDate: nextDueDate(group.frequency) })
+      loadAll()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  async function handleStartRotating() {
+    if (!selectedCollectorId) return
+    setStarting(true)
     try {
       await startNextCycle({
         groupId,
         members,
-        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        dueDate: nextDueDate(group.frequency),
+        collectorMemberId: selectedCollectorId,
       })
+      setPickingCollector(false)
+      setSelectedCollectorId(null)
       loadAll()
     } catch (e) {
       setError(e.message)
+    } finally {
+      setStarting(false)
     }
   }
 
@@ -109,20 +143,18 @@ export default function GroupCycle() {
     const unconfirmed = current.payments.filter((p) => !p.collector_confirmed).length
     if (unconfirmed > 0) {
       const ok = window.confirm(
-        `${unconfirmed} member${unconfirmed > 1 ? 's' : ''} not yet confirmed as paid. Close this cycle and start the next one anyway?`
+        `${unconfirmed} member${unconfirmed > 1 ? 's' : ''} not yet confirmed as paid. Close this round anyway?`
       )
       if (!ok) return
     }
+    setFinishing(true)
     try {
-      await finishCycleAndStartNext({
-        cycleId: current.cycle.id,
-        groupId,
-        members,
-        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-      })
+      await finishCycle({ cycleId: current.cycle.id })
       loadAll()
     } catch (e) {
       setError(e.message)
+    } finally {
+      setFinishing(false)
     }
   }
 
@@ -197,7 +229,7 @@ export default function GroupCycle() {
           <span className="icon-badge sm">
             <Icon name="cycle" className="w-4 h-4" />
           </span>
-          <h1 className="font-display text-xl text-ink">Current cycle</h1>
+          <h1 className="font-display text-xl text-ink">{isRotating ? 'Current cycle' : 'Fund progress'}</h1>
         </div>
 
         {!isOnline && (
@@ -212,37 +244,104 @@ export default function GroupCycle() {
         )}
         {error && <p className="text-sm text-rose mb-3">{error}</p>}
 
-        {!current && isAdmin && (
+        {!current && isAdmin && !isRotating && (
           <button
-            onClick={handleStartCycle}
-            className="w-full rounded-lg bg-forest text-white text-sm font-medium py-2.5"
+            onClick={handleStartPooled}
+            disabled={starting}
+            className="w-full rounded-lg bg-forest text-white text-sm font-medium py-2.5 disabled:opacity-60"
           >
-            Start first cycle
+            {starting ? 'Starting…' : 'Start the pool'}
           </button>
         )}
+
+        {!current && isAdmin && isRotating && !pickingCollector && (
+          <button
+            onClick={() => setPickingCollector(true)}
+            className="w-full rounded-lg bg-forest text-white text-sm font-medium py-2.5"
+          >
+            Choose who's collecting
+          </button>
+        )}
+
+        {!current && isAdmin && isRotating && pickingCollector && (
+          <div className="card-soft p-4 space-y-3">
+            <p className="text-sm text-ink-soft">
+              Who's collecting this round? Members already marked "collected" are just for
+              reference — pick whoever the group agreed on.
+            </p>
+            <ul className="space-y-1.5">
+              {members.map((m) => (
+                <li key={m.id}>
+                  <label className="flex items-center gap-2.5 rounded-lg border border-ink/10 px-3 py-2 text-sm cursor-pointer has-[:checked]:border-forest has-[:checked]:bg-forest-soft/40">
+                    <input
+                      type="radio"
+                      name="collector"
+                      value={m.id}
+                      checked={selectedCollectorId === m.id}
+                      onChange={() => setSelectedCollectorId(m.id)}
+                      className="accent-forest"
+                    />
+                    <Avatar name={m.profiles?.full_name} url={m.profiles?.avatar_url} />
+                    <span className="flex-1 text-ink">{m.profiles?.full_name ?? 'Member'}</span>
+                    {collectorHistory.has(m.id) && (
+                      <span className="text-[11px] text-ink-soft">Already collected</span>
+                    )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2">
+              <button
+                onClick={handleStartRotating}
+                disabled={!selectedCollectorId || starting}
+                className="flex-1 rounded-lg bg-forest text-white text-sm font-medium py-2 disabled:opacity-60"
+              >
+                {starting ? 'Starting…' : 'Start this round'}
+              </button>
+              <button
+                onClick={() => {
+                  setPickingCollector(false)
+                  setSelectedCollectorId(null)
+                }}
+                className="flex-1 rounded-lg border border-ink/20 text-ink-soft text-sm font-medium py-2"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
         {!current && !isAdmin && (
-          <p className="text-sm text-ink-soft">No open cycle yet. Waiting on the admin to start one.</p>
+          <p className="text-sm text-ink-soft">
+            {isRotating
+              ? "No open round yet. Waiting on the admin to choose who's collecting."
+              : 'No open round yet. Waiting on the admin to start it.'}
+          </p>
         )}
 
         {current && (
           <div className="card-soft p-4 space-y-3">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-ink-soft">Cycle #{current.cycle.cycle_number}</span>
+              <span className="text-ink-soft">
+                {isRotating ? `Cycle #${current.cycle.cycle_number}` : `Round #${current.cycle.cycle_number}`}
+              </span>
               <span className="text-ink-soft">Due {current.cycle.due_date}</span>
             </div>
             <div className="flex items-center gap-4">
               <ProgressRing percent={expectedTotal > 0 ? (confirmedTotal / expectedTotal) * 100 : 0} size={72} stroke={7} />
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 text-sm font-medium text-ink mb-1">
-                  <Avatar
-                    name={current.cycle.group_members?.profiles?.full_name}
-                    url={current.cycle.group_members?.profiles?.avatar_url}
-                  />
-                  <span className="truncate">
-                    Collecting: {current.cycle.group_members?.profiles?.full_name ?? 'Not assigned'}
-                    {isCollector && <span className="text-forest"> (you)</span>}
-                  </span>
-                </div>
+                {isRotating && (
+                  <div className="flex items-center gap-2 text-sm font-medium text-ink mb-1">
+                    <Avatar
+                      name={current.cycle.group_members?.profiles?.full_name}
+                      url={current.cycle.group_members?.profiles?.avatar_url}
+                    />
+                    <span className="truncate">
+                      Collecting: {current.cycle.group_members?.profiles?.full_name ?? 'Not assigned'}
+                      {isCollector && <span className="text-forest"> (you)</span>}
+                    </span>
+                  </div>
+                )}
                 <p className="text-xs text-ink-soft tabular-amount">
                   {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
                   {expectedTotal.toLocaleString()} collected
@@ -373,9 +472,14 @@ export default function GroupCycle() {
             {isAdmin && (
               <button
                 onClick={handleFinishCycle}
-                className="w-full rounded-lg border border-forest text-forest text-sm font-medium py-2"
+                disabled={finishing}
+                className="w-full rounded-lg border border-forest text-forest text-sm font-medium py-2 disabled:opacity-60"
               >
-                Finish cycle #{current.cycle.cycle_number} & start next
+                {finishing
+                  ? 'Finishing…'
+                  : isRotating
+                    ? `Finish cycle #${current.cycle.cycle_number}`
+                    : `End round #${current.cycle.cycle_number}`}
               </button>
             )}
           </div>

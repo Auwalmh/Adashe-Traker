@@ -51,6 +51,14 @@ create table if not exists public.groups (
   created_at timestamptz not null default now()
 );
 
+-- "rotating" = classic esusu/adashe/ajo: one member collects per round,
+-- on an order the group agrees on themselves (not auto-assigned).
+-- "pooled" = a shared fund with no rotation — contributions just go
+-- to the group's own account and everyone tracks the running total.
+-- Existing groups default to 'rotating' (that's all that existed before).
+alter table public.groups add column if not exists group_type text not null default 'rotating'
+  check (group_type in ('rotating', 'pooled'));
+
 alter table public.groups add column if not exists bank_name text;
 alter table public.groups add column if not exists bank_account_name text;
 alter table public.groups add column if not exists bank_account_number text;
@@ -276,6 +284,10 @@ create table if not exists public.cycles (
   created_at timestamptz not null default now(),
   unique (group_id, cycle_number)
 );
+
+-- Pooled groups have no collector at all (contributions always go to
+-- the group's own "Where to pay" account instead).
+alter table public.cycles alter column collector_member_id drop not null;
 
 alter table public.cycles enable row level security;
 

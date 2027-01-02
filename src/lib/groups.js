@@ -170,7 +170,14 @@ export async function fetchFeedback(groupId) {
 
 // ---------- Groups ----------
 
-export async function createGroup({ name, contributionAmount, currency, frequency, userId }) {
+export async function createGroup({
+  name,
+  contributionAmount,
+  currency,
+  frequency,
+  userId,
+  groupType = 'rotating',
+}) {
   const { data: group, error } = await supabase
     .from('groups')
     .insert({
@@ -179,6 +186,7 @@ export async function createGroup({ name, contributionAmount, currency, frequenc
       currency,
       frequency,
       created_by: userId,
+      group_type: groupType,
     })
     .select()
     .single()
@@ -276,23 +284,32 @@ export async function fetchCurrentCycleWithPayments(groupId) {
 }
 
 /**
- * Admin action: open the next cycle. Picks the next member in rotation
- * order as collector and creates a payments row (unpaid) for every
- * member so the dashboard has something to render immediately.
+ * Admin action: close the current round. This only marks it
+ * completed — it does NOT start the next one. Starting the next
+ * round (with a freshly chosen collector, for rotating groups) is a
+ * separate, deliberate admin action via startNextCycle below.
  */
-// Closes the current cycle and immediately opens the next one for
-// the next member in the rotation. forceIncomplete lets the admin
-// proceed even if not everyone has been confirmed paid yet.
-export async function finishCycleAndStartNext({ cycleId, groupId, members, dueDate }) {
-  const { error } = await supabase
-    .from('cycles')
-    .update({ status: 'completed' })
-    .eq('id', cycleId)
+export async function finishCycle({ cycleId }) {
+  const { error } = await supabase.from('cycles').update({ status: 'completed' }).eq('id', cycleId)
   if (error) throw error
-  return startNextCycle({ groupId, members, dueDate })
 }
 
-export async function startNextCycle({ groupId, members, dueDate }) {
+/**
+ * Admin action: open a new round.
+ *
+ * Rotating groups: the admin picks who collects this round by hand
+ * (real esusu/adashe groups agree on the order among themselves —
+ * it isn't something the app should assign automatically), so
+ * `collectorMemberId` is required.
+ *
+ * Pooled groups: there's no collector at all — contributions always
+ * go to the group's own "Where to pay" account — so
+ * `collectorMemberId` is omitted/null.
+ *
+ * Either way this also creates an (unpaid) payments row for every
+ * current member so the round has something to render immediately.
+ */
+export async function startNextCycle({ groupId, members, dueDate, collectorMemberId = null }) {
   const { data: lastCycle } = await supabase
     .from('cycles')
     .select('cycle_number')
@@ -302,14 +319,13 @@ export async function startNextCycle({ groupId, members, dueDate }) {
     .maybeSingle()
 
   const nextNumber = (lastCycle?.cycle_number ?? 0) + 1
-  const collector = members[(nextNumber - 1) % members.length]
 
   const { data: cycle, error } = await supabase
     .from('cycles')
     .insert({
       group_id: groupId,
       cycle_number: nextNumber,
-      collector_member_id: collector.id,
+      collector_member_id: collectorMemberId,
       due_date: dueDate,
     })
     .select()
@@ -321,6 +337,19 @@ export async function startNextCycle({ groupId, members, dueDate }) {
   if (paymentsError) throw paymentsError
 
   return cycle
+}
+
+// For the rotating-group collector picker: which members have
+// already had a turn, so the admin can see who's left without the
+// app forcing an order on them.
+export async function fetchCollectorHistory(groupId) {
+  const { data, error } = await supabase
+    .from('cycles')
+    .select('collector_member_id')
+    .eq('group_id', groupId)
+    .not('collector_member_id', 'is', null)
+  if (error) throw error
+  return new Set(data.map((c) => c.collector_member_id))
 }
 
 // ---------- Payments (online + offline-queued) ----------

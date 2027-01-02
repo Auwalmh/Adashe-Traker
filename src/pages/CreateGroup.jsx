@@ -29,6 +29,7 @@ export default function CreateGroup() {
     currency: 'NGN',
     frequency: 'monthly',
   })
+  const [useFrequency, setUseFrequency] = useState(true)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -45,7 +46,7 @@ export default function CreateGroup() {
         name: form.name,
         contributionAmount: Number(form.contributionAmount),
         currency: form.currency,
-        frequency: form.frequency,
+        frequency: groupType === 'pooled' && !useFrequency ? null : form.frequency,
         userId: user.id,
         groupType,
       })
@@ -146,15 +147,34 @@ export default function CreateGroup() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-ink mb-1">Frequency</label>
-            <select
-              value={form.frequency}
-              onChange={(e) => update('frequency', e.target.value)}
-              className="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
-            >
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-            </select>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-sm font-medium text-ink">Frequency</label>
+              {groupType === 'pooled' && (
+                <label className="flex items-center gap-1.5 text-xs text-ink-soft cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={useFrequency}
+                    onChange={(e) => setUseFrequency(e.target.checked)}
+                    className="accent-forest"
+                  />
+                  Use a schedule
+                </label>
+              )}
+            </div>
+            {(groupType !== 'pooled' || useFrequency) ? (
+              <select
+                value={form.frequency}
+                onChange={(e) => update('frequency', e.target.value)}
+                className="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
+              >
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            ) : (
+              <p className="text-xs text-ink-soft">
+                No fixed schedule — members just contribute whenever they can.
+              </p>
+            )}
           </div>
 
           {error && <p className="text-sm text-rose">{error}</p>}

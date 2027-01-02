@@ -13,6 +13,7 @@ import {
   updateGroupBankDetails,
   fetchAnnouncements,
   leaveGroup,
+  selfReportPaid,
 } from '../lib/groups'
 import { getQueueLength, subscribeToOnline, flushQueue } from '../lib/offlineQueue'
 import { offlineHandlers } from '../lib/groups'
@@ -47,9 +48,33 @@ export default function GroupDashboard() {
 
   const confirmedTotal = useMemo(() => {
     if (!current) return 0
-    return current.payments.filter((p) => p.collector_confirmed).length * (group?.contribution_amount ?? 0)
-  }, [current, group])
+    const paidField = isRotating ? 'collector_confirmed' : 'self_reported_paid'
+    return current.payments.filter((p) => p[paidField]).length * (group?.contribution_amount ?? 0)
+  }, [current, group, isRotating])
   const expectedTotal = (group?.contribution_amount ?? 0) * members.length
+
+  const myPayment = current?.payments?.find((p) => p.group_members?.id === myMember?.id)
+  const [markingPaid, setMarkingPaid] = useState(false)
+
+  async function handleIPaid() {
+    if (!myPayment) return
+    setMarkingPaid(true)
+    try {
+      await selfReportPaid({
+        paymentId: myPayment.id,
+        paid: true,
+        file: null,
+        groupId,
+        cycleId: current.cycle.id,
+        userId: user.id,
+      })
+      loadAll()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setMarkingPaid(false)
+    }
+  }
 
   const loadAll = useCallback(async () => {
     const detail = await fetchGroupDetail(groupId)
@@ -235,7 +260,11 @@ export default function GroupDashboard() {
               <div className="h-px bg-ink/10 my-2" />
 
               {[
-                { to: `/groups/${groupId}/cycle`, icon: 'cycle', label: 'Current cycle' },
+                {
+                  to: `/groups/${groupId}/cycle`,
+                  icon: 'cycle',
+                  label: isRotating ? 'Current cycle' : 'Fund progress',
+                },
                 { to: `/groups/${groupId}/pay`, icon: 'card', label: 'Where to pay' },
                 { to: `/groups/${groupId}/announcements`, icon: 'megaphone', label: 'Announcements' },
                 { to: `/groups/${groupId}/members`, icon: 'users', label: 'Members' },
@@ -290,7 +319,9 @@ export default function GroupDashboard() {
             <h1 className="font-display text-2xl truncate">{group.name}</h1>
             <p className="text-xs text-paper/80 tabular-amount mt-0.5">
               {group.currency} {Number(group.contribution_amount).toLocaleString()}{' '}
-              <span className="text-paper/60">per member, {group.frequency}</span>
+              <span className="text-paper/60">
+                per member{group.frequency ? `, ${group.frequency}` : ''}
+              </span>
             </p>
           </div>
           <Link to={`/groups/${groupId}/info`} className="shrink-0 justify-self-end">
@@ -444,6 +475,15 @@ export default function GroupDashboard() {
                   {group.currency} {confirmedTotal.toLocaleString()} of {group.currency}{' '}
                   {expectedTotal.toLocaleString()} collected
                 </p>
+                {!isRotating && myPayment && !myPayment.self_reported_paid && (
+                  <button
+                    onClick={handleIPaid}
+                    disabled={markingPaid}
+                    className="mt-2 text-xs rounded-md bg-forest text-white px-2.5 py-1 disabled:opacity-60"
+                  >
+                    {markingPaid ? 'Saving…' : 'I paid'}
+                  </button>
+                )}
               </div>
             </div>
           )}

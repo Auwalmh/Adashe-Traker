@@ -42,7 +42,7 @@ create table if not exists public.groups (
   name text not null,
   contribution_amount numeric(12, 2) not null check (contribution_amount > 0),
   currency text not null default 'NGN',
-  frequency text not null check (frequency in ('weekly', 'monthly')),
+  frequency text check (frequency in ('weekly', 'monthly')),
   invite_code text not null unique default substr(replace(gen_random_uuid()::text, '-', ''), 1, 8),
   created_by uuid not null references public.profiles (id),
   bank_name text,
@@ -58,6 +58,11 @@ create table if not exists public.groups (
 -- Existing groups default to 'rotating' (that's all that existed before).
 alter table public.groups add column if not exists group_type text not null default 'rotating'
   check (group_type in ('rotating', 'pooled'));
+
+-- Frequency is only meaningful when a group actually runs on a
+-- schedule (rounds, due dates) — a pooled fund may just collect
+-- toward a goal with no fixed cadence, so it's optional.
+alter table public.groups alter column frequency drop not null;
 
 alter table public.groups add column if not exists bank_name text;
 alter table public.groups add column if not exists bank_account_name text;
@@ -179,6 +184,15 @@ begin
   values (v_group_id, p_user_id, v_next_position, false)
   returning * into v_member;
 
+  -- If there's an open round/fund already running, give the new
+  -- member a payment row too, so the group's total reflects them
+  -- right away instead of only from the next round.
+  insert into public.payments (cycle_id, member_id)
+  select c.id, v_member.id
+  from public.cycles c
+  where c.group_id = v_group_id and c.status = 'open'
+  on conflict (cycle_id, member_id) do nothing;
+
   return v_member;
 end;
 $$;
@@ -263,6 +277,15 @@ begin
   values (p_group_id, v_user_id, v_next_position, false)
   returning * into v_member;
 
+  -- If there's an open round/fund already running, give the new
+  -- member a payment row too, so the group's total reflects them
+  -- right away instead of only from the next round.
+  insert into public.payments (cycle_id, member_id)
+  select c.id, v_member.id
+  from public.cycles c
+  where c.group_id = p_group_id and c.status = 'open'
+  on conflict (cycle_id, member_id) do nothing;
+
   return v_member;
 end;
 $$;
@@ -288,6 +311,10 @@ create table if not exists public.cycles (
 -- Pooled groups have no collector at all (contributions always go to
 -- the group's own "Where to pay" account instead).
 alter table public.cycles alter column collector_member_id drop not null;
+
+-- Pooled groups don't run in dated rounds — it's one ongoing fund —
+-- so there's no due date to attach to their single cycle row.
+alter table public.cycles alter column due_date drop not null;
 
 alter table public.cycles enable row level security;
 

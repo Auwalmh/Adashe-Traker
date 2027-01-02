@@ -57,8 +57,9 @@ export default function GroupCycle() {
 
   const confirmedTotal = useMemo(() => {
     if (!current) return 0
-    return current.payments.filter((p) => p.collector_confirmed).length * (group?.contribution_amount ?? 0)
-  }, [current, group])
+    const paidField = isRotating ? 'collector_confirmed' : 'self_reported_paid'
+    return current.payments.filter((p) => p[paidField]).length * (group?.contribution_amount ?? 0)
+  }, [current, group, isRotating])
   const expectedTotal = (group?.contribution_amount ?? 0) * members.length
 
   const loadAll = useCallback(async () => {
@@ -110,7 +111,7 @@ export default function GroupCycle() {
   async function handleStartPooled() {
     setStarting(true)
     try {
-      await startNextCycle({ groupId, members, dueDate: nextDueDate(group.frequency) })
+      await startNextCycle({ groupId, members, dueDate: null })
       loadAll()
     } catch (e) {
       setError(e.message)
@@ -321,12 +322,12 @@ export default function GroupCycle() {
 
         {current && (
           <div className="card-soft p-4 space-y-3">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-ink-soft">
-                {isRotating ? `Cycle #${current.cycle.cycle_number}` : `Round #${current.cycle.cycle_number}`}
-              </span>
-              <span className="text-ink-soft">Due {current.cycle.due_date}</span>
-            </div>
+            {isRotating && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-ink-soft">Cycle #{current.cycle.cycle_number}</span>
+                <span className="text-ink-soft">Due {current.cycle.due_date}</span>
+              </div>
+            )}
             <div className="flex items-center gap-4">
               <ProgressRing percent={expectedTotal > 0 ? (confirmedTotal / expectedTotal) * 100 : 0} size={72} stroke={7} />
               <div className="flex-1 min-w-0">
@@ -376,20 +377,32 @@ export default function GroupCycle() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 text-xs shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-medium ${
-                            p.self_reported_paid ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
-                          }`}
-                        >
-                          {p.self_reported_paid ? 'Reported paid' : 'Not reported'}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-medium ${
-                            p.collector_confirmed ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
-                          }`}
-                        >
-                          {p.collector_confirmed ? 'Confirmed' : 'Unconfirmed'}
-                        </span>
+                        {isRotating ? (
+                          <>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-medium ${
+                                p.self_reported_paid ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
+                              }`}
+                            >
+                              {p.self_reported_paid ? 'Reported paid' : 'Not reported'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-medium ${
+                                p.collector_confirmed ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
+                              }`}
+                            >
+                              {p.collector_confirmed ? 'Confirmed' : 'Unconfirmed'}
+                            </span>
+                          </>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-medium ${
+                              p.self_reported_paid ? 'bg-forest-soft text-forest' : 'bg-paper-dim text-ink-soft'
+                            }`}
+                          >
+                            {p.self_reported_paid ? 'Paid' : 'Not yet paid'}
+                          </span>
+                        )}
                         {p.proof_path && (canConfirm || isMe) && (
                           <button onClick={() => handleViewProof(p.proof_path)} className="underline text-ink-soft">
                             View proof
@@ -439,7 +452,7 @@ export default function GroupCycle() {
                           I already sent this
                         </button>
                       )}
-                      {canConfirm && p.self_reported_paid && !p.collector_confirmed && (
+                      {isRotating && canConfirm && p.self_reported_paid && !p.collector_confirmed && (
                         <button
                           onClick={() => handleConfirm(p, true)}
                           className="text-xs rounded-md bg-forest text-white px-2 py-1"
@@ -447,7 +460,7 @@ export default function GroupCycle() {
                           Confirm received
                         </button>
                       )}
-                      {canConfirm && p.self_reported_paid && !p.collector_confirmed && (
+                      {isRotating && canConfirm && p.self_reported_paid && !p.collector_confirmed && (
                         <button
                           onClick={() => handleReject(p)}
                           className="text-xs rounded-md border border-rose/40 text-rose px-2 py-1"
@@ -469,17 +482,13 @@ export default function GroupCycle() {
               })}
             </ul>
 
-            {isAdmin && (
+            {isAdmin && isRotating && (
               <button
                 onClick={handleFinishCycle}
                 disabled={finishing}
                 className="w-full rounded-lg border border-forest text-forest text-sm font-medium py-2 disabled:opacity-60"
               >
-                {finishing
-                  ? 'Finishing…'
-                  : isRotating
-                    ? `Finish cycle #${current.cycle.cycle_number}`
-                    : `End round #${current.cycle.cycle_number}`}
+                {finishing ? 'Finishing…' : `Finish cycle #${current.cycle.cycle_number}`}
               </button>
             )}
           </div>

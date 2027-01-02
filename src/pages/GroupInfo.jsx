@@ -24,7 +24,11 @@ export default function GroupInfo() {
     setGroup(detail.group)
     setMembers(detail.members)
     setForm({ name: detail.group.name, description: detail.group.description ?? '' })
-    const total = await fetchGroupLifetimeTotal(groupId, detail.group.contribution_amount)
+    const total = await fetchGroupLifetimeTotal(
+      groupId,
+      detail.group.contribution_amount,
+      detail.group.group_type
+    )
     setLifetimeTotal(total)
   }, [groupId])
 

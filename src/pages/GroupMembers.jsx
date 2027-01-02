@@ -42,24 +42,31 @@ export default function GroupMembers() {
 
   const myMember = members.find((m) => m.user_id === user?.id)
   const isAdmin = !!myMember?.is_admin
+  const isRotating = group?.group_type === 'rotating'
 
   const amountFor = useCallback(
     (member) => {
       if (!current || !group) return { amount: 0, status: 'Not paid' }
       const payment = current.payments.find((p) => p.member_id === member.id)
       if (!payment) return { amount: 0, status: 'Not paid' }
+      if (!isRotating) {
+        if (payment.self_reported_paid)
+          return { amount: Number(group.contribution_amount), status: 'Paid' }
+        return { amount: 0, status: 'Not paid' }
+      }
       if (payment.collector_confirmed) return { amount: Number(group.contribution_amount), status: 'Confirmed' }
       if (payment.self_reported_paid)
         return { amount: Number(group.contribution_amount), status: 'Pending confirmation' }
       return { amount: 0, status: 'Not paid' }
     },
-    [current, group]
+    [current, group, isRotating]
   )
 
   const confirmedTotal = useMemo(() => {
     if (!current) return 0
-    return current.payments.filter((p) => p.collector_confirmed).length * (group?.contribution_amount ?? 0)
-  }, [current, group])
+    const paidField = isRotating ? 'collector_confirmed' : 'self_reported_paid'
+    return current.payments.filter((p) => p[paidField]).length * (group?.contribution_amount ?? 0)
+  }, [current, group, isRotating])
   const expectedTotal = (group?.contribution_amount ?? 0) * members.length
 
   async function handleAddMember(e) {

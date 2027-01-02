@@ -80,9 +80,12 @@ export async function updateGroupInfo({ groupId, name, description, photoFile })
   if (error) throw error
 }
 
-// Rough lifetime total: every confirmed payment across every cycle
-// the group has ever had, at the group's current contribution amount.
-export async function fetchGroupLifetimeTotal(groupId, contributionAmount) {
+// Rough lifetime total: every paid-in payment across every cycle the
+// group has ever had, at the group's current contribution amount.
+// Rotating groups only count a payment once the collector has
+// confirmed it; pooled groups have no collector, so a member's own
+// "I paid" report is what counts.
+export async function fetchGroupLifetimeTotal(groupId, contributionAmount, groupType = 'rotating') {
   const { data: cycles, error } = await supabase
     .from('cycles')
     .select('id')
@@ -91,11 +94,12 @@ export async function fetchGroupLifetimeTotal(groupId, contributionAmount) {
   const cycleIds = cycles.map((c) => c.id)
   if (cycleIds.length === 0) return 0
 
+  const paidColumn = groupType === 'pooled' ? 'self_reported_paid' : 'collector_confirmed'
   const { count, error: countError } = await supabase
     .from('payments')
     .select('id', { count: 'exact', head: true })
     .in('cycle_id', cycleIds)
-    .eq('collector_confirmed', true)
+    .eq(paidColumn, true)
   if (countError) throw countError
   return (count ?? 0) * contributionAmount
 }
@@ -184,7 +188,7 @@ export async function createGroup({
       name,
       contribution_amount: contributionAmount,
       currency,
-      frequency,
+      frequency: frequency || null,
       created_by: userId,
       group_type: groupType,
     })
@@ -193,13 +197,24 @@ export async function createGroup({
   if (error) throw error
 
   // Creator becomes member #0 and admin.
-  const { error: memberError } = await supabase.from('group_members').insert({
-    group_id: group.id,
-    user_id: userId,
-    position: 0,
-    is_admin: true,
-  })
+  const { data: member, error: memberError } = await supabase
+    .from('group_members')
+    .insert({
+      group_id: group.id,
+      user_id: userId,
+      position: 0,
+      is_admin: true,
+    })
+    .select()
+    .single()
   if (memberError) throw memberError
+
+  // Pooled groups have no separate "start" step — there's only one
+  // ongoing fund, so open it right away with the creator as its
+  // first (and so far only) member.
+  if (groupType === 'pooled') {
+    await startNextCycle({ groupId: group.id, members: [member], dueDate: null })
+  }
 
   return group
 }

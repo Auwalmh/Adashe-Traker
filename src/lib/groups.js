@@ -196,23 +196,32 @@ export async function createGroup({
     .single()
   if (error) throw error
 
-  // Creator becomes member #0 and admin.
-  const { data: member, error: memberError } = await supabase
-    .from('group_members')
-    .insert({
-      group_id: group.id,
-      user_id: userId,
-      position: 0,
-      is_admin: true,
-    })
-    .select()
-    .single()
+  // Creator becomes member #0 and admin. Deliberately not chaining
+  // .select() onto this insert: the group_members select policy
+  // checks membership via is_group_member(), which queries this same
+  // table — asking Postgres to RETURN the row we just inserted, in
+  // the same statement, runs into that self-reference and gets
+  // rejected as an RLS violation even though the insert itself is
+  // fine. Fetching it back afterward, as its own request, avoids that.
+  const { error: memberError } = await supabase.from('group_members').insert({
+    group_id: group.id,
+    user_id: userId,
+    position: 0,
+    is_admin: true,
+  })
   if (memberError) throw memberError
 
   // Pooled groups have no separate "start" step — there's only one
   // ongoing fund, so open it right away with the creator as its
   // first (and so far only) member.
   if (groupType === 'pooled') {
+    const { data: member, error: fetchMemberError } = await supabase
+      .from('group_members')
+      .select('id')
+      .eq('group_id', group.id)
+      .eq('user_id', userId)
+      .single()
+    if (fetchMemberError) throw fetchMemberError
     await startNextCycle({ groupId: group.id, members: [member], dueDate: null })
   }
 
